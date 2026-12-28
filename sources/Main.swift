@@ -10,15 +10,28 @@ import InputMethodKit
 
 @main
 struct SquirrelApp {
+  static let isUpstreamIdentity = Bundle.main.bundleIdentifier == "im.rime.inputmethod.Squirrel"
+  static let appName = Bundle.main.bundleURL.deletingPathExtension().lastPathComponent
+  static let localizationKey = isUpstreamIdentity ? "Squirrel" : "RimeFlow"
+  static let reloadNotification = Notification.Name("\(appName)ReloadNotification")
+  static let syncNotification = Notification.Name("\(appName)SyncNotification")
+  static let supportsSelfUpdates = isUpstreamIdentity
+  static let rimeAppName = isUpstreamIdentity ? "rime.squirrel" : "rime.rimeflow"
+  static let rimeBuilderAppName = isUpstreamIdentity ? "rime.squirrel-builder" : "rime.rimeflow-builder"
+  static let distributionCodeName = isUpstreamIdentity ? "Squirrel" : "RimeFlow"
+  static let distributionName = isUpstreamIdentity ? "鼠鬚管" : "流韵输入法"
+  static let userDirectoryName = isUpstreamIdentity ? "Rime" : "RimeFlow"
+  static let logDirectoryName = isUpstreamIdentity ? "rime.squirrel" : "rimeflow"
+
   static let userDir = if let pwuid = getpwuid(getuid()) {
-    URL(fileURLWithFileSystemRepresentation: pwuid.pointee.pw_dir, isDirectory: true, relativeTo: nil).appending(components: "Library", "Rime")
+    URL(fileURLWithFileSystemRepresentation: pwuid.pointee.pw_dir, isDirectory: true, relativeTo: nil).appending(components: "Library", userDirectoryName)
   } else {
-    try! FileManager.default.url(for: .libraryDirectory, in: .userDomainMask, appropriateFor: nil, create: false).appendingPathComponent("Rime", isDirectory: true)
+    try! FileManager.default.url(for: .libraryDirectory, in: .userDomainMask, appropriateFor: nil, create: false).appendingPathComponent(userDirectoryName, isDirectory: true)
   }
-  static let appDir = "/Library/Input Library/Squirrel.app".withCString { dir in
+  static let appDir = "/Library/Input Methods/\(appName).app".withCString { dir in
     URL(fileURLWithFileSystemRepresentation: dir, isDirectory: false, relativeTo: nil)
   }
-  static let logDir = FileManager.default.temporaryDirectory.appending(component: "rime.squirrel", directoryHint: .isDirectory)
+  static let logDir = FileManager.default.temporaryDirectory.appending(component: logDirectoryName, directoryHint: .isDirectory)
 
   // swiftlint:disable:next cyclomatic_complexity
   static func main() {
@@ -35,14 +48,14 @@ struct SquirrelApp {
           runningSquirrels.forEach { $0.terminate() }
           return true
         case "--reload":
-          DistributedNotificationCenter.default().postNotificationName(.init("SquirrelReloadNotification"), object: nil)
+          DistributedNotificationCenter.default().postNotificationName(SquirrelApp.reloadNotification, object: nil)
           return true
         case "--register-input-source", "--install":
           installer.register()
           return true
         case "--enable-input-source":
           if args.count > 2 {
-            let modes = args[2...].map { SquirrelInstaller.InputMode(rawValue: $0) }.compactMap { $0 }
+            let modes = args[2...].map { SquirrelInstaller.InputMode(argument: $0) }.compactMap { $0 }
             if !modes.isEmpty {
               installer.enable(modes: modes)
               return true
@@ -52,7 +65,7 @@ struct SquirrelApp {
           return true
         case "--disable-input-source":
           if args.count > 2 {
-            let modes = args[2...].map { SquirrelInstaller.InputMode(rawValue: $0) }.compactMap { $0 }
+            let modes = args[2...].map { SquirrelInstaller.InputMode(argument: $0) }.compactMap { $0 }
             if !modes.isEmpty {
               installer.disable(modes: modes)
               return true
@@ -61,7 +74,7 @@ struct SquirrelApp {
           installer.disable()
           return true
         case "--select-input-source":
-          if args.count > 2, let mode = SquirrelInstaller.InputMode(rawValue: args[2]) {
+          if args.count > 2, let mode = SquirrelInstaller.InputMode(argument: args[2]) {
             installer.select(mode: mode)
           } else {
             installer.select()
@@ -72,13 +85,13 @@ struct SquirrelApp {
           SquirrelApplicationDelegate.showMessage(msgText: NSLocalizedString("deploy_update", comment: ""))
           // Build all schemas in current directory
           var builderTraits = RimeTraits.rimeStructInit()
-          builderTraits.setCString("rime.squirrel-builder", to: \.app_name)
+          builderTraits.setCString(SquirrelApp.rimeBuilderAppName, to: \.app_name)
           rimeAPI.setup(&builderTraits)
           rimeAPI.deployer_initialize(nil)
           _ = rimeAPI.deploy()
           return true
         case "--sync":
-          DistributedNotificationCenter.default().postNotificationName(.init("SquirrelSyncNotification"), object: nil)
+          DistributedNotificationCenter.default().postNotificationName(SquirrelApp.syncNotification, object: nil)
           return true
         case "--help":
           print(helpDoc)
@@ -110,7 +123,7 @@ struct SquirrelApp {
 
       if NSApp.squirrelAppDelegate.problematicLaunchDetected() {
         print("Problematic launch detected!")
-        let args = ["Problematic launch detected! Squirrel may be suffering a crash due to improper configuration. Revert previous modifications to see if the problem recurs."]
+        let args = ["Problematic launch detected! \(SquirrelApp.appName) may be suffering a crash due to improper configuration. Revert previous modifications to see if the problem recurs."]
         let task = Process()
         task.executableURL = "/usr/bin/say".withCString { dir in
           URL(fileURLWithFileSystemRepresentation: dir, isDirectory: false, relativeTo: nil)
@@ -121,28 +134,30 @@ struct SquirrelApp {
         NSApp.squirrelAppDelegate.setupRime()
         NSApp.squirrelAppDelegate.startRime(fullCheck: false)
         NSApp.squirrelAppDelegate.loadSettings()
-        print("Squirrel reporting!")
+        print("\(SquirrelApp.appName) reporting!")
       }
 
       // finally run everything
       app.run()
-      print("Squirrel is quitting...")
+      print("\(SquirrelApp.appName) is quitting...")
       rimeAPI.finalize()
     }
     return
   }
 
-  static let helpDoc = """
+  static var helpDoc: String {
+    """
 Supported arguments:
 Perform actions:
-  --quit                     quit all Squirrel process
+  --quit                     quit all \(appName) process
   --reload                   deploy
   --sync                     sync user data
   --build                    build all schemas in current directory
-Install Squirrel:
+Install \(appName):
   --install, --register-input-source    register input source
   --enable-input-source [source id...]  input source list optional
   --disable-input-source [source id...] input source list optional
   --select-input-source [source id]     input source optional
 """
+  }
 }

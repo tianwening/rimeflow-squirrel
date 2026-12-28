@@ -1,19 +1,29 @@
 #!/bin/bash
 
 DERIVED_DATA_PATH=$1
-BUNDLE_IDENTIFIER='im.rime.inputmethod.Squirrel'
+APP_NAME="${RIMEFLOW_APP_NAME:-Squirrel}"
+BUNDLE_IDENTIFIER="${RIMEFLOW_BUNDLE_ID:-im.rime.inputmethod.Squirrel}"
 INSTALL_LOCATION='/Library/Input Methods'
 
 cd "$(dirname $0)"
 source common.sh
 
+component_plist="${PROJECT_ROOT}/${DERIVED_DATA_PATH}/${APP_NAME}-component.plist"
+sed "s/Squirrel\\.app/${APP_NAME}.app/g" Squirrel-component.plist > "${component_plist}"
+
+scripts_dir="${PROJECT_ROOT}/${DERIVED_DATA_PATH}/package-scripts"
+mkdir -p "${scripts_dir}"
+sed "s|^app_name=.*|app_name=\"${APP_NAME}\"|" \
+    "${PROJECT_ROOT}/scripts/postinstall" > "${scripts_dir}/postinstall"
+chmod +x "${scripts_dir}/postinstall"
+
 pkgbuild \
     --info PackageInfo \
     --root "${PROJECT_ROOT}/${DERIVED_DATA_PATH}/Build/Products/Release" \
     --filter '.*\.swiftmodule$' \
-    --component-plist Squirrel-component.plist \
+    --component-plist "${component_plist}" \
     --identifier "${BUNDLE_IDENTIFIER}" \
     --version "$(get_app_version)" \
     --install-location "${INSTALL_LOCATION}" \
-    --scripts "${PROJECT_ROOT}/scripts" \
-    Squirrel.pkg
+    --scripts "${scripts_dir}" \
+    "${APP_NAME}.pkg"

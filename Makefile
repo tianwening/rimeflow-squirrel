@@ -15,6 +15,27 @@ $(error RIMEFLOW_SIGN_KEYCHAIN requires RIMEFLOW_SIGN_IDENTITY)
 endif
 endif
 
+RIMEFLOW_BUILD ?= 0
+ifeq ($(RIMEFLOW_BUILD),1)
+APP_NAME := RimeFlow
+APP_BUNDLE_ID := io.github.tianwening.rimeflow.inputmethod
+APP_DISPLAY_NAME := RimeFlow
+APP_INFO_PLIST := resources/Info-RimeFlow.plist
+EXCLUDED_SOURCE_FILE_NAMES := resources/InfoPlist.xcstrings
+else
+APP_NAME := Squirrel
+APP_BUNDLE_ID := im.rime.inputmethod.Squirrel
+APP_DISPLAY_NAME := Squirrel Input Method
+APP_INFO_PLIST := resources/Info.plist
+EXCLUDED_SOURCE_FILE_NAMES := resources/rimeflow/InfoPlist.xcstrings
+endif
+
+RIMEFLOW_APP_NAME := $(APP_NAME)
+RIMEFLOW_BUNDLE_ID := $(APP_BUNDLE_ID)
+export RIMEFLOW_BUILD
+export RIMEFLOW_APP_NAME
+export RIMEFLOW_BUNDLE_ID
+
 RIME_BIN_DIR = librime/dist/bin
 RIME_LIB_DIR = librime/dist/lib
 DERIVED_DATA_PATH = build
@@ -34,7 +55,7 @@ OPENCC_DATA = data/opencc/TSCharacters.ocd2 \
 	data/opencc/TSPhrases.ocd2 \
 	data/opencc/t2s.json
 SPARKLE_FRAMEWORK = Frameworks/Sparkle.framework
-PACKAGE = package/Squirrel.pkg
+PACKAGE = package/$(APP_NAME).pkg
 DEPS_CHECK = $(RIME_LIBRARY) $(PLUM_DATA) $(OPENCC_DATA) $(SPARKLE_FRAMEWORK)
 
 OPENCC_DATA_OUTPUT = librime/share/opencc/*.*
@@ -105,6 +126,14 @@ _=$() $()
 export CMAKE_OSX_ARCHITECTURES = $(subst $(_),;,$(ARCHS))
 endif
 
+BUILD_SETTINGS += PRODUCT_NAME="$(APP_NAME)"
+BUILD_SETTINGS += PRODUCT_BUNDLE_IDENTIFIER="$(APP_BUNDLE_ID)"
+BUILD_SETTINGS += PRODUCT_MODULE_NAME=Squirrel
+BUILD_SETTINGS += INFOPLIST_FILE="$(APP_INFO_PLIST)"
+BUILD_SETTINGS += INFOPLIST_KEY_CFBundleDisplayName="$(APP_DISPLAY_NAME)"
+BUILD_SETTINGS += EXCLUDED_SOURCE_FILE_NAMES="$(EXCLUDED_SOURCE_FILE_NAMES)"
+
+MACOSX_DEPLOYMENT_TARGET ?= 13.0
 ifdef MACOSX_DEPLOYMENT_TARGET
 BUILD_SETTINGS += MACOSX_DEPLOYMENT_TARGET="$(MACOSX_DEPLOYMENT_TARGET)"
 endif
@@ -157,20 +186,24 @@ else ifdef RIMEFLOW_SIGN_IDENTITY
 endif
 	bash package/make_package "$(DERIVED_DATA_PATH)"
 ifdef DEV_ID
-	productsign --sign "Developer ID Installer: $(DEV_ID)" package/Squirrel.pkg package/Squirrel-signed.pkg
-	rm package/Squirrel.pkg
-	mv package/Squirrel-signed.pkg package/Squirrel.pkg
-	xcrun notarytool submit package/Squirrel.pkg --keychain-profile "$(DEV_ID)" --wait
-	xcrun stapler staple package/Squirrel.pkg
+	productsign --sign "Developer ID Installer: $(DEV_ID)" "$(PACKAGE)" package/$(APP_NAME)-signed.pkg
+	rm "$(PACKAGE)"
+	mv package/$(APP_NAME)-signed.pkg "$(PACKAGE)"
+	xcrun notarytool submit "$(PACKAGE)" --keychain-profile "$(DEV_ID)" --wait
+	xcrun stapler staple "$(PACKAGE)"
 endif
 
 package: release $(PACKAGE)
 
+ifeq ($(RIMEFLOW_BUILD),1)
+archive: package
+else
 archive: package package/sign_update
+endif
 	bash package/make_archive
 
 DSTROOT = /Library/Input Methods
-SQUIRREL_APP_ROOT = $(DSTROOT)/Squirrel.app
+SQUIRREL_APP_ROOT = $(DSTROOT)/$(APP_NAME).app
 
 .PHONY: permission-check install-debug install-release
 
@@ -179,12 +212,12 @@ permission-check:
 
 install-debug: debug permission-check
 	rm -rf "$(SQUIRREL_APP_ROOT)"
-	cp -R $(DERIVED_DATA_PATH)/Build/Products/Debug/Squirrel.app "$(DSTROOT)"
+	cp -R $(DERIVED_DATA_PATH)/Build/Products/Debug/$(APP_NAME).app "$(DSTROOT)"
 	DSTROOT="$(DSTROOT)" RIME_NO_PREBUILD=1 bash scripts/postinstall
 
 install-release: release permission-check
 	rm -rf "$(SQUIRREL_APP_ROOT)"
-	cp -R $(DERIVED_DATA_PATH)/Build/Products/Release/Squirrel.app "$(DSTROOT)"
+	cp -R $(DERIVED_DATA_PATH)/Build/Products/Release/$(APP_NAME).app "$(DSTROOT)"
 	DSTROOT="$(DSTROOT)" bash scripts/postinstall
 
 .PHONY: clean clean-deps

@@ -11,14 +11,18 @@ import AppKit
 
 final class SquirrelApplicationDelegate: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegate, UNUserNotificationCenterDelegate {
   static let rimeWikiURL = URL(string: "https://github.com/rime/home/wiki")!
-  static let updateNotificationIdentifier = "SquirrelUpdateNotification"
-  static let notificationIdentifier = "SquirrelNotification"
+  static let updateNotificationIdentifier = "\(SquirrelApp.appName)UpdateNotification"
+  static let notificationIdentifier = "\(SquirrelApp.appName)Notification"
 
   let rimeAPI: RimeApi_stdbool = rime_get_api_stdbool().pointee
   var config: SquirrelConfig?
   var panel: SquirrelPanel?
   var enableNotifications = false
-  let updateController = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
+  let updateController: SPUStandardUpdaterController? = if SquirrelApp.supportsSelfUpdates {
+    SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
+  } else {
+    nil
+  }
   var supportsGentleScheduledUpdateReminders: Bool {
     true
   }
@@ -46,7 +50,7 @@ final class SquirrelApplicationDelegate: NSObject, NSApplicationDelegate, SPUSta
 
   func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
     if response.notification.request.identifier == Self.updateNotificationIdentifier && response.actionIdentifier == UNNotificationDefaultActionIdentifier {
-      updateController.updater.checkForUpdates()
+      updateController?.updater.checkForUpdates()
     }
 
     completionHandler()
@@ -85,6 +89,10 @@ final class SquirrelApplicationDelegate: NSObject, NSApplicationDelegate, SPUSta
   }
 
   func checkForUpdates() {
+    guard let updateController else {
+      print("Updates are disabled for this build")
+      return
+    }
     if updateController.updater.canCheckForUpdates {
       print("Checking for updates")
       updateController.updater.checkForUpdates()
@@ -107,7 +115,7 @@ final class SquirrelApplicationDelegate: NSObject, NSApplicationDelegate, SPUSta
     center.getNotificationSettings { settings in
       if (settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional) && settings.alertSetting == .enabled {
         let content = UNMutableNotificationContent()
-        content.title = NSLocalizedString("Squirrel", comment: "")
+        content.title = NSLocalizedString(SquirrelApp.localizationKey, comment: "")
         if let msgText = msgText {
           content.subtitle = msgText
         }
@@ -135,10 +143,10 @@ final class SquirrelApplicationDelegate: NSObject, NSApplicationDelegate, SPUSta
     squirrelTraits.setCString(Bundle.main.sharedSupportPath!, to: \.shared_data_dir)
     squirrelTraits.setCString(SquirrelApp.userDir.path(), to: \.user_data_dir)
     squirrelTraits.setCString(SquirrelApp.logDir.path(), to: \.log_dir)
-    squirrelTraits.setCString("Squirrel", to: \.distribution_code_name)
-    squirrelTraits.setCString("鼠鬚管", to: \.distribution_name)
+    squirrelTraits.setCString(SquirrelApp.distributionCodeName, to: \.distribution_code_name)
+    squirrelTraits.setCString(SquirrelApp.distributionName, to: \.distribution_name)
     squirrelTraits.setCString(Bundle.main.object(forInfoDictionaryKey: kCFBundleVersionKey as String) as! String, to: \.distribution_version)
-    squirrelTraits.setCString("rime.squirrel", to: \.app_name)
+    squirrelTraits.setCString(SquirrelApp.rimeAppName, to: \.app_name)
     rimeAPI.setup(&squirrelTraits)
   }
 
@@ -223,12 +231,12 @@ final class SquirrelApplicationDelegate: NSObject, NSApplicationDelegate, SPUSta
     center.addObserver(forName: NSWorkspace.willPowerOffNotification, object: nil, queue: nil, using: workspaceWillPowerOff)
 
     let notifCenter = DistributedNotificationCenter.default()
-    notifCenter.addObserver(forName: .init("SquirrelReloadNotification"), object: nil, queue: nil, using: rimeNeedsReload)
-    notifCenter.addObserver(forName: .init("SquirrelSyncNotification"), object: nil, queue: nil, using: rimeNeedsSync)
+    notifCenter.addObserver(forName: SquirrelApp.reloadNotification, object: nil, queue: nil, using: rimeNeedsReload)
+    notifCenter.addObserver(forName: SquirrelApp.syncNotification, object: nil, queue: nil, using: rimeNeedsSync)
   }
 
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-    print("Squirrel is quitting.")
+    print("\(SquirrelApp.appName) is quitting.")
     rimeAPI.cleanup_all_sessions()
     return .terminateNow
   }
@@ -245,7 +253,10 @@ private func notificationHandler(contextObject: UnsafeMutableRawPointer?, sessio
     case "start":
       SquirrelApplicationDelegate.showMessage(msgText: NSLocalizedString("deploy_start", comment: ""))
     case "success":
-      SquirrelApplicationDelegate.showMessage(msgText: NSLocalizedString("deploy_success", comment: ""))
+      let successMessage = SquirrelApp.isUpstreamIdentity
+        ? NSLocalizedString("deploy_success", comment: "")
+        : NSLocalizedString("input_method_ready", comment: "")
+      SquirrelApplicationDelegate.showMessage(msgText: successMessage)
     case "failure":
       SquirrelApplicationDelegate.showMessage(msgText: NSLocalizedString("deploy_failure", comment: ""))
     default:

@@ -246,7 +246,9 @@ final class SquirrelInputController: IMKInputController {
     menu.addItem(logDir)
     menu.addItem(setting)
     menu.addItem(wiki)
-    menu.addItem(update)
+    if SquirrelApp.supportsSelfUpdates {
+      menu.addItem(update)
+    }
 
     return menu
   }

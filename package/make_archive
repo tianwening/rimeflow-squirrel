@@ -6,8 +6,9 @@ set -e
 cd "$(dirname $0)"
 source common.sh
 
+app_name="${RIMEFLOW_APP_NAME:-Squirrel}"
 app_version="$(get_app_version)"
-target_pkg="Squirrel-${app_version}.pkg"
+target_pkg="${app_name}-${app_version}.pkg"
 download_url="https://github.com/rime/squirrel/releases/download/${app_version}/${target_pkg}"
 
 verify_archive() {
@@ -25,7 +26,7 @@ create_archive() {
         echo >&2 "ERROR: target archive already exists: ${target_pkg}"
         exit 1
     fi
-    cp Squirrel.pkg "${target_pkg}"
+    cp "${app_name}.pkg" "${target_pkg}"
     echo 'sha256 checksum:'
     shasum -a 256 "${target_pkg}"
 }
@@ -34,6 +35,11 @@ if [ -n "${checksum}" ]; then
     verify_archive
 else
     create_archive
+fi
+
+if [ "${RIMEFLOW_BUILD:-0}" = "1" ]; then
+    echo "RimeFlow build: skipping upstream Sparkle appcast generation."
+    exit 0
 fi
 
 if signature=$(./sign_update "${target_pkg}"); then

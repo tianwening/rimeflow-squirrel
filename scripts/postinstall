@@ -2,20 +2,19 @@
 set -e
 
 login_user=`/usr/bin/stat -f%Su /dev/console`
-squirrel_app_root="${DSTROOT}/Squirrel.app"
-squirrel_executable="${squirrel_app_root}/Contents/MacOS/Squirrel"
-rime_package_installer="${squirrel_app_root}/Contents/MacOS/rime-install"
-rime_shared_data_path="${squirrel_app_root}/Contents/SharedSupport"
+app_name="${RIMEFLOW_APP_NAME:-Squirrel}"
+squirrel_app_root="${DSTROOT}/${app_name}.app"
+squirrel_executable="${squirrel_app_root}/Contents/MacOS/${app_name}"
 
-/usr/bin/sudo -u "${login_user}" /usr/bin/killall Squirrel > /dev/null || true
+run_as_login_user() {
+    /usr/bin/sudo -u "${login_user}" "$@"
+}
 
-"${squirrel_executable}" --register-input-source
+run_as_login_user /usr/bin/killall "${app_name}" > /dev/null || true
 
-if [ -z "${RIME_NO_PREBUILD}" ]; then
-    pushd "${rime_shared_data_path}" > /dev/null
-    "${squirrel_executable}" --build
-    popd > /dev/null
-fi && (
-    /usr/bin/sudo -u "${login_user}" "${squirrel_executable}" --enable-input-source
-    /usr/bin/sudo -u "${login_user}" "${squirrel_executable}" --select-input-source
-)
+# Post-install deployment inside the signed application bundle would
+# invalidate its code signature and create root-owned Rime data. Rime
+# maintenance runs in the user's data directory when the input method starts.
+run_as_login_user "${squirrel_executable}" --register-input-source
+run_as_login_user "${squirrel_executable}" --enable-input-source
+run_as_login_user "${squirrel_executable}" --select-input-source

@@ -11,8 +11,28 @@ import InputMethodKit
 final class SquirrelInstaller {
   enum InputMode: String, CaseIterable {
     static let primary = Self.hans
-    case hans = "im.rime.inputmethod.Squirrel.Hans"
-    case hant = "im.rime.inputmethod.Squirrel.Hant"
+    static var sourcePrefix: String {
+      Bundle.main.bundleIdentifier ?? "im.rime.inputmethod.Squirrel"
+    }
+
+    case hans = "Hans"
+    case hant = "Hant"
+
+    var identifier: String {
+      "\(Self.sourcePrefix).\(rawValue)"
+    }
+
+    init?(argument: String) {
+      if let mode = Self(rawValue: argument) {
+        self = mode
+        return
+      }
+      let prefix = "\(Self.sourcePrefix)."
+      guard argument.hasPrefix(prefix), let mode = Self(rawValue: String(argument.dropFirst(prefix.count))) else {
+        return nil
+      }
+      self = mode
+    }
   }
   private lazy var inputSources: [String: TISInputSource] = {
     var inputSources = [String: TISInputSource]()
@@ -43,7 +63,7 @@ final class SquirrelInstaller {
   func register() {
     let enabledInputModes = enabledModes()
     if !enabledInputModes.isEmpty {
-      print("User already registered Squirrel method(s): \(enabledInputModes.map { $0.rawValue })")
+      print("User already registered \(SquirrelApp.appName) method(s): \(enabledInputModes.map { $0.identifier })")
       // Already registered.
       return
     }
@@ -54,7 +74,7 @@ final class SquirrelInstaller {
   func enable(modes: [InputMode] = []) {
     let enabledInputModes = enabledModes()
     if !enabledInputModes.isEmpty && modes.isEmpty {
-      print("User already enabled Squirrel method(s): \(enabledInputModes.map { $0.rawValue })")
+      print("User already enabled \(SquirrelApp.appName) method(s): \(enabledInputModes.map { $0.identifier })")
       // keep user's manually enabled input modes.
       return
     }
@@ -62,7 +82,7 @@ final class SquirrelInstaller {
     for (mode, inputSource) in getInputSource(modes: modesToEnable) {
       if let enabled = getBool(for: inputSource, key: kTISPropertyInputSourceIsEnabled), !enabled {
         let error = TISEnableInputSource(inputSource)
-        print("Enable \(error == noErr ? "succeeds" : "fails") for input source: \(mode.rawValue)")
+        print("Enable \(error == noErr ? "succeeds" : "fails") for input source: \(mode.identifier)")
       }
     }
   }
@@ -74,7 +94,7 @@ final class SquirrelInstaller {
       if mode != nil {
         enable(modes: [modeToSelect])
       } else {
-        print("Default method not enabled yet: \(modeToSelect.rawValue)")
+        print("Default method not enabled yet: \(modeToSelect.identifier)")
         return
       }
     }
@@ -84,9 +104,9 @@ final class SquirrelInstaller {
          let selected = getBool(for: inputSource, key: kTISPropertyInputSourceIsSelected),
          enabled && selectable && !selected {
         let error = TISSelectInputSource(inputSource)
-        print("Selection \(error == noErr ? "succeeds" : "fails") for input source: \(mode.rawValue)")
+        print("Selection \(error == noErr ? "succeeds" : "fails") for input source: \(mode.identifier)")
       } else {
-        print("Failed to select \(mode.rawValue)")
+        print("Failed to select \(mode.identifier)")
       }
     }
   }
@@ -96,7 +116,7 @@ final class SquirrelInstaller {
     for (mode, inputSource) in getInputSource(modes: modesToDisable) {
       if let enabled = getBool(for: inputSource, key: kTISPropertyInputSourceIsEnabled), enabled {
         let error = TISDisableInputSource(inputSource)
-        print("Disable \(error == noErr ? "succeeds" : "fails") for input source: \(mode.rawValue)")
+        print("Disable \(error == noErr ? "succeeds" : "fails") for input source: \(mode.identifier)")
       }
     }
   }
@@ -104,7 +124,7 @@ final class SquirrelInstaller {
   private func getInputSource(modes: [InputMode]) -> [InputMode: TISInputSource] {
     var matchingSources = [InputMode: TISInputSource]()
     for mode in modes {
-      if let inputSource = inputSources[mode.rawValue] {
+      if let inputSource = inputSources[mode.identifier] {
         matchingSources[mode] = inputSource
       }
     }

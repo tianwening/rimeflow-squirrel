@@ -8,7 +8,18 @@ test -f "${project_file}"
 anchor=(80 65 terra_pinyin.schema.yaml)
 anchor_lib=(9D 9A librime-lua.dylib)
 
-lastid=80
+generate_uuid() {
+    local seed="$1"
+    local attempt=0
+    local candidate
+    candidate="$(printf '%s' "${seed}" | shasum -a 256 | awk '{print toupper(substr($1, 1, 24))}')"
+    while grep -Fq "${candidate}" "${project_file}"
+    do
+        attempt=$((attempt + 1))
+        candidate="$(printf '%s:%s' "${seed}" "${attempt}" | shasum -a 256 | awk '{print toupper(substr($1, 1, 24))}')"
+    done
+    printf '%s\n' "${candidate}"
+}
 
 obj_entry() {
     local id=$1
@@ -68,10 +79,13 @@ ${2}
 
 add_file() {
     local file="$1"
-    local new_id=$(( ++lastid ))
-    local new_refid=$(( ++lastid ))
+    local new_id
+    local new_refid
     local anchor_line
     local new_line
+
+    new_id="$(generate_uuid "build-file:${file}")"
+    new_refid="$(generate_uuid "file-reference:${file}")"
 
     anchor_line="$(obj_entry ${anchor[@]})"
     new_line="$(obj_entry ${new_id} ${new_refid} "${file}")"
@@ -92,10 +106,13 @@ add_file() {
 
 add_lib() {
     local lib="$1"
-    local new_lib_id=$(( ++lastid ))
-    local new_lib_refid=$(( ++lastid ))
+    local new_lib_id
+    local new_lib_refid
     local anchor_line
     local new_line
+
+    new_lib_id="$(generate_uuid "build-library:${lib}")"
+    new_lib_refid="$(generate_uuid "library-reference:${lib}")"
 
     # Assuming you have similar 'anchor' values for library entries
     anchor_lib_line="$(lib_entry ${anchor_lib[@]})"

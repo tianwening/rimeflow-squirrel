@@ -11,7 +11,8 @@ set -euo pipefail
 IDENTITY="${1:?usage: sign_app_self_signed <identity> <derived_data_path> [keychain]}"
 DERIVED_DATA_PATH="${2:?usage: sign_app_self_signed <identity> <derived_data_path> [keychain]}"
 KEYCHAIN="${3:-}"
-appDir="${DERIVED_DATA_PATH}/Build/Products/Release/Squirrel.app"
+APP_NAME="${RIMEFLOW_APP_NAME:-Squirrel}"
+appDir="${DERIVED_DATA_PATH}/Build/Products/Release/${APP_NAME}.app"
 entitlement="resources/Squirrel.entitlements"
 
 if [[ ! -d "${appDir}" ]]; then
