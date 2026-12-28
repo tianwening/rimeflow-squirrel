@@ -1,0 +1,59 @@
+#! /bin/bash
+# encoding: utf-8
+#
+# Sign Squirrel.app with RimeFlow's fixed self-signed identity.
+# Unlike package/sign_app, this path does not require Developer ID, notarization,
+# hardened runtime, or an Apple timestamp. The stable certificate leaf keeps the
+# designated requirement unchanged across rebuilds.
+
+set -euo pipefail
+
+IDENTITY="${1:?usage: sign_app_self_signed <identity> <derived_data_path> [keychain]}"
+DERIVED_DATA_PATH="${2:?usage: sign_app_self_signed <identity> <derived_data_path> [keychain]}"
+KEYCHAIN="${3:-}"
+appDir="${DERIVED_DATA_PATH}/Build/Products/Release/Squirrel.app"
+entitlement="resources/Squirrel.entitlements"
+
+if [[ ! -d "${appDir}" ]]; then
+  echo "App bundle not found: ${appDir}" >&2
+  exit 1
+fi
+
+if [[ ! -f "${entitlement}" ]]; then
+  echo "Entitlements file not found: ${entitlement}" >&2
+  exit 1
+fi
+
+sign_args=(
+  --force
+  --deep
+  --timestamp=none
+  --sign "${IDENTITY}"
+  --entitlements "${entitlement}"
+  --verbose
+)
+if [[ -n "${KEYCHAIN}" ]]; then
+  sign_args+=(--keychain "${KEYCHAIN}")
+fi
+
+echo "Signing ${appDir} with fixed self-signed identity: ${IDENTITY}"
+codesign "${sign_args[@]}" "${appDir}"
+codesign --verify --deep --strict --verbose=2 "${appDir}"
+
+details="$(codesign -dv --verbose=4 "${appDir}" 2>&1)"
+printf '%s\n' "${details}"
+if ! printf '%s\n' "${details}" | grep -Fqx "Authority=${IDENTITY}"; then
+  echo "Signing authority mismatch: expected Authority=${IDENTITY}" >&2
+  exit 1
+fi
+if printf '%s\n' "${details}" | grep -q "flags=.*adhoc"; then
+  echo "Refusing ad-hoc signature: ${appDir}" >&2
+  exit 1
+fi
+
+requirement="$(codesign -d -r- "${appDir}" 2>&1)"
+printf '%s\n' "${requirement}"
+if [[ "${requirement}" != *"certificate leaf"* ]]; then
+  echo "Designated requirement is not bound to a certificate leaf: ${appDir}" >&2
+  exit 1
+fi

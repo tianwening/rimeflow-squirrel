@@ -3,6 +3,18 @@
 all: release
 install: install-release
 
+ifdef DEV_ID
+ifdef RIMEFLOW_SIGN_IDENTITY
+$(error DEV_ID and RIMEFLOW_SIGN_IDENTITY are mutually exclusive)
+endif
+endif
+
+ifdef RIMEFLOW_SIGN_KEYCHAIN
+ifndef RIMEFLOW_SIGN_IDENTITY
+$(error RIMEFLOW_SIGN_KEYCHAIN requires RIMEFLOW_SIGN_IDENTITY)
+endif
+endif
+
 RIME_BIN_DIR = librime/dist/bin
 RIME_LIB_DIR = librime/dist/lib
 DERIVED_DATA_PATH = build
@@ -140,6 +152,8 @@ clean-sparkle:
 $(PACKAGE):
 ifdef DEV_ID
 	bash package/sign_app "$(DEV_ID)" "$(DERIVED_DATA_PATH)"
+else ifdef RIMEFLOW_SIGN_IDENTITY
+	bash package/sign_app_self_signed "$(RIMEFLOW_SIGN_IDENTITY)" "$(DERIVED_DATA_PATH)" "$(RIMEFLOW_SIGN_KEYCHAIN)"
 endif
 	bash package/make_package "$(DERIVED_DATA_PATH)"
 ifdef DEV_ID
