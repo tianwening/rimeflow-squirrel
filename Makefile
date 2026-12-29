@@ -165,7 +165,7 @@ package/generate_keys:
 	cp Sparkle/build/Build/Products/Release/generate_keys package/
 
 package/sign_update:
-	xcodebuild -project Sparkle/Sparkle.xcodeproj -scheme sign_update -configuration Release -derivedDataPath Sparkle/build $(BUILD_SETTINGS) build
+	xcodebuild -project Sparkle/Sparkle.xcodeproj -scheme sign_update -configuration Release -derivedDataPath Sparkle/build ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO MACOSX_DEPLOYMENT_TARGET=$(MACOSX_DEPLOYMENT_TARGET) build
 	cp Sparkle/build/Build/Products/Release/sign_update package/
 
 copy-sparkle-framework:
