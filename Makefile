@@ -21,13 +21,15 @@ APP_NAME := RimeFlow
 APP_BUNDLE_ID := io.github.tianwening.inputmethod.RimeFlow
 APP_DISPLAY_NAME := RimeFlow
 APP_INFO_PLIST := resources/Info-RimeFlow.plist
-EXCLUDED_SOURCE_FILE_NAMES := resources/InfoPlist.xcstrings
+APP_ICON_NAME := RimeFlow
+EXCLUDED_SOURCE_FILE_NAMES := resources/InfoPlist.xcstrings Rime.icon rime.pdf
 else
 APP_NAME := Squirrel
 APP_BUNDLE_ID := im.rime.inputmethod.Squirrel
 APP_DISPLAY_NAME := Squirrel Input Method
 APP_INFO_PLIST := resources/Info.plist
-EXCLUDED_SOURCE_FILE_NAMES := resources/rimeflow/InfoPlist.xcstrings
+APP_ICON_NAME := Rime
+EXCLUDED_SOURCE_FILE_NAMES := resources/rimeflow/InfoPlist.xcstrings RimeFlow.icon rimeflow.pdf
 endif
 
 RIMEFLOW_APP_NAME := $(APP_NAME)
@@ -132,6 +134,7 @@ BUILD_SETTINGS += PRODUCT_MODULE_NAME=Squirrel
 BUILD_SETTINGS += INFOPLIST_FILE="$(APP_INFO_PLIST)"
 BUILD_SETTINGS += INFOPLIST_KEY_CFBundleDisplayName="$(APP_DISPLAY_NAME)"
 BUILD_SETTINGS += EXCLUDED_SOURCE_FILE_NAMES="$(EXCLUDED_SOURCE_FILE_NAMES)"
+BUILD_SETTINGS += ASSETCATALOG_COMPILER_APPICON_NAME="$(APP_ICON_NAME)"
 
 MACOSX_DEPLOYMENT_TARGET ?= 13.0
 ifdef MACOSX_DEPLOYMENT_TARGET
