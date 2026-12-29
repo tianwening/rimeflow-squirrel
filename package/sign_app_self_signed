@@ -72,20 +72,42 @@ echo "Signing ${appDir} with fixed self-signed identity: ${IDENTITY}"
 codesign "${sign_args[@]}" "${appDir}"
 codesign --verify --deep --strict --verbose=2 "${appDir}"
 
-details="$(codesign -dv --verbose=4 "${appDir}" 2>&1)"
-printf '%s\n' "${details}"
-if ! printf '%s\n' "${details}" | grep -Fqx "Authority=${IDENTITY}"; then
-  echo "Signing authority mismatch: expected Authority=${IDENTITY}" >&2
-  exit 1
-fi
-if printf '%s\n' "${details}" | grep -q "flags=.*adhoc"; then
-  echo "Refusing ad-hoc signature: ${appDir}" >&2
-  exit 1
-fi
+verify_signed_code() {
+  local target="$1"
+  local details
+  local requirement
+  local expected_leaf="${RIMEFLOW_MACOS_SIGNING_CERT_SHA1:-}"
 
-requirement="$(codesign -d -r- "${appDir}" 2>&1)"
-printf '%s\n' "${requirement}"
-if [[ "${requirement}" != *"certificate leaf"* ]]; then
-  echo "Designated requirement is not bound to a certificate leaf: ${appDir}" >&2
-  exit 1
+  details="$(codesign -dv --verbose=4 "${target}" 2>&1)"
+  printf '%s\n' "${details}"
+  if ! printf '%s\n' "${details}" | grep -Fqx "Authority=${IDENTITY}"; then
+    echo "Signing authority mismatch: expected Authority=${IDENTITY} (${target})" >&2
+    exit 1
+  fi
+  if printf '%s\n' "${details}" | grep -q "flags=.*adhoc"; then
+    echo "Refusing ad-hoc signature: ${target}" >&2
+    exit 1
+  fi
+
+  requirement="$(codesign -d -r- "${target}" 2>&1)"
+  printf '%s\n' "${requirement}"
+  if [[ "${requirement}" != *"certificate leaf"* ]]; then
+    echo "Designated requirement is not bound to a certificate leaf: ${target}" >&2
+    exit 1
+  fi
+  if [[ -n "${expected_leaf}" ]]; then
+    expected_leaf="$(printf '%s' "${expected_leaf}" | tr '[:upper:]' '[:lower:]')"
+    if [[ "${requirement}" != *"certificate leaf = H\"${expected_leaf}\""* ]]; then
+      echo "Signing certificate leaf mismatch: expected ${expected_leaf} (${target})" >&2
+      exit 1
+    fi
+  fi
+}
+
+verify_signed_code "${appDir}"
+
+sync_core="${appDir}/Contents/Frameworks/librimeflow_sync_core.dylib"
+if [[ -f "${sync_core}" ]]; then
+  codesign --verify --strict --verbose=2 "${sync_core}"
+  verify_signed_code "${sync_core}"
 fi

@@ -1,4 +1,4 @@
-.PHONY: all install deps release debug
+.PHONY: all install deps release debug package archive
 
 all: release
 install: install-release
@@ -17,6 +17,15 @@ endif
 
 RIMEFLOW_BUILD ?= 0
 ifeq ($(RIMEFLOW_BUILD),1)
+ifeq ($(RIMEFLOW_ALLOW_UNSIGNED),1)
+ifdef RIMEFLOW_SIGN_IDENTITY
+$(error RIMEFLOW_ALLOW_UNSIGNED=1 and RIMEFLOW_SIGN_IDENTITY are mutually exclusive)
+endif
+else ifndef DEV_ID
+ifndef RIMEFLOW_SIGN_IDENTITY
+$(error RIMEFLOW_BUILD=1 requires RIMEFLOW_SIGN_IDENTITY (or DEV_ID); set RIMEFLOW_ALLOW_UNSIGNED=1 only for explicit unsigned development builds)
+endif
+endif
 APP_NAME := RimeFlow
 APP_BUNDLE_ID := io.github.tianwening.inputmethod.RimeFlow
 APP_DISPLAY_NAME := RimeFlow
@@ -58,6 +67,7 @@ OPENCC_DATA = data/opencc/TSCharacters.ocd2 \
 	data/opencc/t2s.json
 SPARKLE_FRAMEWORK = Frameworks/Sparkle.framework
 PACKAGE = package/$(APP_NAME).pkg
+.PHONY: $(PACKAGE)
 DEPS_CHECK = $(RIME_LIBRARY) $(PLUM_DATA) $(OPENCC_DATA) $(SPARKLE_FRAMEWORK)
 
 OPENCC_DATA_OUTPUT = librime/share/opencc/*.*
@@ -183,13 +193,17 @@ clean-sparkle:
 	rm -rf Frameworks/* > /dev/null 2>&1 || true
 	rm -rf Sparkle/build > /dev/null 2>&1 || true
 
-.PHONY: package archive
-
 $(PACKAGE):
 ifdef DEV_ID
 	bash package/sign_app "$(DEV_ID)" "$(DERIVED_DATA_PATH)"
 else ifdef RIMEFLOW_SIGN_IDENTITY
 	bash package/sign_app_self_signed "$(RIMEFLOW_SIGN_IDENTITY)" "$(DERIVED_DATA_PATH)" "$(RIMEFLOW_SIGN_KEYCHAIN)"
+else ifeq ($(RIMEFLOW_BUILD),1)
+ifeq ($(RIMEFLOW_ALLOW_UNSIGNED),1)
+	@echo "Warning: building an explicitly unsigned RimeFlow package (RIMEFLOW_ALLOW_UNSIGNED=1)." >&2
+else
+	@echo "error: refusing to package RimeFlow without a signing identity" >&2; exit 1
+endif
 endif
 	bash package/make_package "$(DERIVED_DATA_PATH)"
 ifdef DEV_ID
