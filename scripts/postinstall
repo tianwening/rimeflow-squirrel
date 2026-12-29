@@ -1,16 +1,22 @@
 #!/bin/bash
-set -e
+set -euo pipefail
 
-login_user=`/usr/bin/stat -f%Su /dev/console`
+login_user="$(/usr/bin/stat -f%Su /dev/console)"
 app_name="${RIMEFLOW_APP_NAME:-Squirrel}"
 squirrel_app_root="${DSTROOT}/${app_name}.app"
 squirrel_executable="${squirrel_app_root}/Contents/MacOS/${app_name}"
 
 run_as_login_user() {
+    if [ -z "${login_user}" ] || [ "${login_user}" = "root" ]; then
+        echo "No active console user; cannot run user input source operation." >&2
+        return 1
+    fi
     /usr/bin/sudo -u "${login_user}" "$@"
 }
 
-run_as_login_user /usr/bin/killall "${app_name}" > /dev/null || true
+if [ -n "${login_user}" ] && [ "${login_user}" != "root" ]; then
+    run_as_login_user /usr/bin/killall "${app_name}" > /dev/null 2>&1 || true
+fi
 
 # Post-install deployment inside the signed application bundle would
 # invalidate its code signature and create root-owned Rime data. Rime
@@ -18,6 +24,42 @@ run_as_login_user /usr/bin/killall "${app_name}" > /dev/null || true
 if [ "$(/usr/bin/id -u)" -eq 0 ]; then
     "${squirrel_executable}" --register-input-source || true
 fi
-run_as_login_user "${squirrel_executable}" --register-input-source
-run_as_login_user "${squirrel_executable}" --enable-input-source
-run_as_login_user "${squirrel_executable}" --select-input-source
+
+if [ -z "${login_user}" ] || [ "${login_user}" = "root" ]; then
+    echo "Input source registered system-wide; it will be enabled for the next console user."
+    exit 0
+fi
+
+was_enabled=0
+if run_as_login_user "${squirrel_executable}" --is-input-source-enabled; then
+    was_enabled=1
+fi
+
+enabled=0
+for attempt in 1 2 3 4 5 6 7 8 9 10; do
+    if [ "$(/usr/bin/id -u)" -eq 0 ]; then
+        "${squirrel_executable}" --register-input-source || true
+    fi
+    if run_as_login_user "${squirrel_executable}" --register-input-source &&
+       run_as_login_user "${squirrel_executable}" --enable-input-source; then
+        enabled=1
+        break
+    fi
+    sleep 1
+done
+
+if [ "${enabled}" -ne 1 ]; then
+    echo "Failed to register and enable ${app_name} input sources after retries." >&2
+    exit 1
+fi
+
+if [ "${was_enabled}" -eq 0 ]; then
+    for attempt in 1 2 3 4 5; do
+        if run_as_login_user "${squirrel_executable}" --select-input-source; then
+            exit 0
+        fi
+        sleep 1
+    done
+    echo "Input source enabled, but selecting it for first use failed." >&2
+    exit 1
+fi

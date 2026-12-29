@@ -561,6 +561,7 @@
 				2C6B9F992BCD083D00E327DF /* Copy Rime plugins */,
 				44DA7A1614DD581B00C1ED3B /* Copy Shared Support Files */,
 				4407F3CA14EC079A001329FE /* Copy opencc Files */,
+				F17A1CE52026122900000001 /* Copy RimeFlow resources */,
 				44E21A8D16A653AC00C2B08F /* CopyFiles */,
 			);
 			buildRules = (
@@ -629,6 +630,28 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		F17A1CE52026122900000001 /* Copy RimeFlow resources */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Copy RimeFlow resources";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/bash;
+			shellScript = "if [ -z \"${RIMEFLOW_RIME_ICE_DIR:-}\" ]; then\n  exit 0\nfi\n/bin/bash \"${SRCROOT}/package/install_rime_ice\" \"${RIMEFLOW_RIME_ICE_DIR}\" \"${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}/SharedSupport\"\n";
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		8D11072C0486CEB800E47090 /* Sources */ = {

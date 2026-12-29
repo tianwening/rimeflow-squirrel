@@ -143,6 +143,10 @@ endif
 
 BUILD_SETTINGS += COMPILER_INDEX_STORE_ENABLE=YES
 
+ifneq ($(strip $(RIMEFLOW_RIME_ICE_DIR)),)
+BUILD_SETTINGS += ENABLE_USER_SCRIPT_SANDBOXING=NO
+endif
+
 release: $(DEPS_CHECK)
 	mkdir -p $(DERIVED_DATA_PATH)
 	bash package/add_data_files

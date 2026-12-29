@@ -7,6 +7,7 @@
 
 import Foundation
 import InputMethodKit
+import Darwin
 
 @main
 struct SquirrelApp {
@@ -51,35 +52,31 @@ struct SquirrelApp {
           DistributedNotificationCenter.default().postNotificationName(SquirrelApp.reloadNotification, object: nil)
           return true
         case "--register-input-source", "--install":
-          installer.register()
-          return true
+          exit(installer.register() ? EXIT_SUCCESS : EXIT_FAILURE)
+        case "--is-input-source-enabled":
+          exit(installer.enabledModes().contains(.primary) ? EXIT_SUCCESS : EXIT_FAILURE)
         case "--enable-input-source":
           if args.count > 2 {
             let modes = args[2...].map { SquirrelInstaller.InputMode(argument: $0) }.compactMap { $0 }
             if !modes.isEmpty {
-              installer.enable(modes: modes)
-              return true
+              exit(installer.enable(modes: modes) ? EXIT_SUCCESS : EXIT_FAILURE)
             }
           }
-          installer.enable()
-          return true
+          exit(installer.enable() ? EXIT_SUCCESS : EXIT_FAILURE)
         case "--disable-input-source":
           if args.count > 2 {
             let modes = args[2...].map { SquirrelInstaller.InputMode(argument: $0) }.compactMap { $0 }
             if !modes.isEmpty {
-              installer.disable(modes: modes)
-              return true
+              exit(installer.disable(modes: modes) ? EXIT_SUCCESS : EXIT_FAILURE)
             }
           }
-          installer.disable()
-          return true
+          exit(installer.disable() ? EXIT_SUCCESS : EXIT_FAILURE)
         case "--select-input-source":
           if args.count > 2, let mode = SquirrelInstaller.InputMode(argument: args[2]) {
-            installer.select(mode: mode)
+            exit(installer.select(mode: mode) ? EXIT_SUCCESS : EXIT_FAILURE)
           } else {
-            installer.select()
+            exit(installer.select() ? EXIT_SUCCESS : EXIT_FAILURE)
           }
-          return true
         case "--build":
           // Notification
           SquirrelApplicationDelegate.showMessage(msgText: NSLocalizedString("deploy_update", comment: ""))
@@ -155,6 +152,7 @@ Perform actions:
   --build                    build all schemas in current directory
 Install \(appName):
   --install, --register-input-source    register input source
+  --is-input-source-enabled             exit 0 when primary source is enabled
   --enable-input-source [source id...]  input source list optional
   --disable-input-source [source id...] input source list optional
   --select-input-source [source id]     input source optional

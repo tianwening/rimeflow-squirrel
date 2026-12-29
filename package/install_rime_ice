@@ -1,0 +1,36 @@
+#!/bin/bash
+
+# SPDX-FileCopyrightText: 2026 RimeFlow contributors
+# SPDX-License-Identifier: GPL-3.0-only
+
+set -euo pipefail
+
+source_dir="${1:?missing prepared rime-ice directory}"
+shared_support="${2:?missing SharedSupport directory}"
+
+if [[ ! -d "$source_dir" || ! -f "$source_dir/rime_ice.schema.yaml" ]]; then
+  echo "Invalid prepared rime-ice directory: $source_dir" >&2
+  exit 1
+fi
+
+mkdir -p "$shared_support"
+shopt -s dotglob nullglob
+for entry in "$source_dir"/*; do
+  name="$(basename "$entry")"
+  case "$name" in
+    .rimeflow|LICENSE|squirrel.yaml|weasel.yaml)
+      continue
+      ;;
+  esac
+  if [[ -d "$entry" ]]; then
+    mkdir -p "$shared_support/$name"
+    cp -R "$entry/." "$shared_support/$name/"
+  else
+    cp "$entry" "$shared_support/$name"
+  fi
+done
+
+if [[ -d "$source_dir/.rimeflow" ]]; then
+  mkdir -p "$shared_support/rimeflow"
+  cp -R "$source_dir/.rimeflow/." "$shared_support/rimeflow/"
+fi
