@@ -21,7 +21,7 @@ APP_NAME := RimeFlow
 APP_BUNDLE_ID := io.github.tianwening.inputmethod.RimeFlow
 APP_DISPLAY_NAME := RimeFlow
 APP_INFO_PLIST := resources/Info-RimeFlow.plist
-APP_ICON_NAME := RimeFlow
+APP_ICON_NAME :=
 EXCLUDED_SOURCE_FILE_NAMES := resources/InfoPlist.xcstrings Rime.icon rime.pdf
 else
 APP_NAME := Squirrel
@@ -29,7 +29,7 @@ APP_BUNDLE_ID := im.rime.inputmethod.Squirrel
 APP_DISPLAY_NAME := Squirrel Input Method
 APP_INFO_PLIST := resources/Info.plist
 APP_ICON_NAME := Rime
-EXCLUDED_SOURCE_FILE_NAMES := resources/rimeflow/InfoPlist.xcstrings RimeFlow.icon rimeflow.pdf
+EXCLUDED_SOURCE_FILE_NAMES := resources/rimeflow/InfoPlist.xcstrings rimeflow.pdf RimeFlow.icns
 endif
 
 RIMEFLOW_APP_NAME := $(APP_NAME)

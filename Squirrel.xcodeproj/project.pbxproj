@@ -99,7 +99,7 @@
 		B39771332BEEE4540093A49B /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = B39771322BEEE4540093A49B /* Localizable.xcstrings */; };
 		A71F10C02F00000100000001 /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = A71F10C02F00000200000002 /* InfoPlist.xcstrings */; };
 		B3EF08EA2F17125E00433A45 /* Rime.icon in Resources */ = {isa = PBXBuildFile; fileRef = B3EF08E92F17125E00433A45 /* Rime.icon */; };
-			F10A20261229000000000001 /* RimeFlow.icon in Resources */ = {isa = PBXBuildFile; fileRef = F10A20261229000000000002 /* RimeFlow.icon */; };
+			F10A20261229000000000001 /* RimeFlow.icns in Resources */ = {isa = PBXBuildFile; fileRef = F10A20261229000000000002 /* RimeFlow.icns */; };
 			F10A20261229000000000003 /* rimeflow.pdf in Resources */ = {isa = PBXBuildFile; fileRef = F10A20261229000000000004 /* rimeflow.pdf */; };
 		D26434552706A15100857391 /* QuartzCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = D26434542706A15100857391 /* QuartzCore.framework */; };
 		E93074B70A5C264700470842 /* InputMethodKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = E93074B60A5C264700470842 /* InputMethodKit.framework */; };
@@ -331,7 +331,7 @@
 		B39771322BEEE4540093A49B /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; name = Localizable.xcstrings; path = resources/Localizable.xcstrings; sourceTree = "<group>"; };
 		A71F10C02F00000200000002 /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; name = InfoPlist.xcstrings; path = resources/rimeflow/InfoPlist.xcstrings; sourceTree = "<group>"; };
 		B3EF08E92F17125E00433A45 /* Rime.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; path = Rime.icon; sourceTree = "<group>"; };
-		F10A20261229000000000002 /* RimeFlow.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; path = RimeFlow.icon; sourceTree = "<group>"; };
+		F10A20261229000000000002 /* RimeFlow.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; name = RimeFlow.icns; path = resources/RimeFlow.icns; sourceTree = "<group>"; };
 		F10A20261229000000000004 /* rimeflow.pdf */ = {isa = PBXFileReference; lastKnownFileType = image.pdf; name = rimeflow.pdf; path = resources/rimeflow.pdf; sourceTree = "<group>"; };
 		D26434542706A15100857391 /* QuartzCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = QuartzCore.framework; path = System/Library/Frameworks/QuartzCore.framework; sourceTree = SDKROOT; };
 		E93074B60A5C264700470842 /* InputMethodKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = InputMethodKit.framework; path = /System/Library/Frameworks/InputMethodKit.framework; sourceTree = "<absolute>"; };
@@ -432,7 +432,7 @@
 				A71F10C02F00000200000002 /* InfoPlist.xcstrings */,
 				446C01D61F767BD400A6C23E /* Assets.xcassets */,
 				B3EF08E92F17125E00433A45 /* Rime.icon */,
-				F10A20261229000000000002 /* RimeFlow.icon */,
+				F10A20261229000000000002 /* RimeFlow.icns */,
 			);
 			name = Resources;
 			sourceTree = "<group>";
@@ -617,7 +617,7 @@
 			files = (
 				446C01D71F767BD400A6C23E /* Assets.xcassets in Resources */,
 				B3EF08EA2F17125E00433A45 /* Rime.icon in Resources */,
-				F10A20261229000000000001 /* RimeFlow.icon in Resources */,
+				F10A20261229000000000001 /* RimeFlow.icns in Resources */,
 				B39771312BEEE4540093A49B /* InfoPlist.xcstrings in Resources */,
 				A71F10C02F00000100000001 /* InfoPlist.xcstrings in Resources */,
 				44986A95184B421700B3278D /* LICENSE.txt in Resources */,
