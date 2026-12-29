@@ -25,6 +25,37 @@ if [[ ! -f "${entitlement}" ]]; then
   exit 1
 fi
 
+# A locked keychain makes codesign raise a system authorization prompt, which
+# blocks local packaging until somebody types the keychain password into the
+# dialog. Unlock it up front with the passphrase kept outside the repository so
+# the build never depends on GUI interaction.
+unlock_keychain() {
+    local keychain="$1"
+    local passphrase_file
+    local candidates=(
+        "${RIMEFLOW_SIGN_KEYCHAIN_PASSWORD_FILE:-}"
+        "${HOME}/.config/rimeflow/signing/macos/keychain.passphrase"
+        "${HOME}/.config/rimeflow/signing/macos/rimeflow-macos-signing.p12.passphrase"
+    )
+    for passphrase_file in "${candidates[@]}"; do
+        [[ -n "${passphrase_file}" && -f "${passphrase_file}" ]] || continue
+        local passphrase
+        passphrase="$(cat "${passphrase_file}")"
+        [[ -n "${passphrase}" ]] || continue
+        if security unlock-keychain -p "${passphrase}" "${keychain}" >/dev/null 2>&1; then
+            echo "Unlocked signing keychain: ${keychain}"
+            return 0
+        fi
+    done
+    echo "Warning: no passphrase available to unlock ${keychain}." >&2
+    echo "         Set RIMEFLOW_SIGN_KEYCHAIN_PASSWORD_FILE or unlock it manually." >&2
+    return 1
+}
+
+if [[ -n "${KEYCHAIN}" ]]; then
+    unlock_keychain "${KEYCHAIN}" || true
+fi
+
 sign_args=(
   --force
   --deep
