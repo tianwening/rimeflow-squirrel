@@ -15,7 +15,7 @@ struct SquirrelApp {
   static let localizationKey = isUpstreamIdentity ? "Squirrel" : "RimeFlow"
   static let reloadNotification = Notification.Name("\(appName)ReloadNotification")
   static let syncNotification = Notification.Name("\(appName)SyncNotification")
-  static let supportsSelfUpdates = isUpstreamIdentity
+  static let supportsSelfUpdates = true
   static let rimeAppName = isUpstreamIdentity ? "rime.squirrel" : "rime.rimeflow"
   static let rimeBuilderAppName = isUpstreamIdentity ? "rime.squirrel-builder" : "rime.rimeflow-builder"
   static let distributionCodeName = isUpstreamIdentity ? "Squirrel" : "RimeFlow"

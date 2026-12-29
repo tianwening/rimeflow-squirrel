@@ -38,7 +38,65 @@ else
 fi
 
 if [ "${RIMEFLOW_BUILD:-0}" = "1" ]; then
-    echo "RimeFlow build: skipping upstream Sparkle appcast generation."
+    checksum="$(shasum -a 256 "${target_pkg}" | awk '{print $1}')"
+    printf '%s  %s\n' "${checksum}" "${target_pkg}" > "${target_pkg}.sha256"
+    echo "sha256 file: ${target_pkg}.sha256"
+
+    if [ -z "${RIMEFLOW_SPARKLE_EDDSA_KEY_FILE:-}" ]; then
+        echo "RimeFlow build: skipping Sparkle appcast generation (RIMEFLOW_SPARKLE_EDDSA_KEY_FILE is not set)."
+        exit 0
+    fi
+    if [ ! -f "${RIMEFLOW_SPARKLE_EDDSA_KEY_FILE}" ]; then
+        echo >&2 "ERROR: Sparkle EdDSA key file not found: ${RIMEFLOW_SPARKLE_EDDSA_KEY_FILE}"
+        exit 1
+    fi
+    if ! signature="$(./sign_update --ed-key-file "${RIMEFLOW_SPARKLE_EDDSA_KEY_FILE}" "${target_pkg}")"; then
+        echo >&2 "ERROR: failed to sign RimeFlow update."
+        exit 1
+    fi
+    edSignature="$(printf '%s' "${signature}" | awk -F'"' '{print $2}')"
+    length="$(printf '%s' "${signature}" | awk -F'"' '{print $4}')"
+    if [ -z "${edSignature}" ] || [ -z "${length}" ]; then
+        echo >&2 "ERROR: unexpected sign_update output."
+        exit 1
+    fi
+
+    release_tag="${RIMEFLOW_RELEASE_TAG:-}"
+    if [ -z "${release_tag}" ]; then
+        if [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then
+            release_tag="${GITHUB_REF_NAME}"
+        else
+            release_tag="v${app_version}"
+        fi
+    fi
+    repository="${GITHUB_REPOSITORY:-tianwening/rimeflow}"
+    download_url="https://github.com/${repository}/releases/download/${release_tag}/${target_pkg}"
+    appcast_url="https://github.com/${repository}/releases/latest/download/appcast.xml"
+    pub_date="$(TZ=UTC date '+%a, %d %b %Y %H:%M:%S +0000')"
+
+    appcast_file='appcast.xml'
+    cat > "${appcast_file}" << EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+  <channel>
+    <title>流韵输入法更新频道</title>
+    <link>${appcast_url}</link>
+    <description>流韵输入法（RimeFlow）官方更新源</description>
+    <language>zh</language>
+    <item>
+      <title>流韵输入法 ${app_version}</title>
+      <sparkle:minimumSystemVersion>13.0.0</sparkle:minimumSystemVersion>
+      <pubDate>${pub_date}</pubDate>
+      <enclosure url="${download_url}"
+                 sparkle:version="${app_version}"
+                 sparkle:edSignature="${edSignature}"
+                 length="${length}"
+                 type="application/octet-stream"/>
+    </item>
+  </channel>
+</rss>
+EOF
+    echo "RimeFlow appcast generated: package/${appcast_file}"
     exit 0
 fi
 

@@ -48,7 +48,7 @@
         }
       }
     },
-    "io.github.tianwening.rimeflow.inputmethod" : {
+    "io.github.tianwening.inputmethod.RimeFlow" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -71,7 +71,7 @@
         }
       }
     },
-    "io.github.tianwening.rimeflow.inputmethod.Hans" : {
+    "io.github.tianwening.inputmethod.RimeFlow.Hans" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -94,7 +94,7 @@
         }
       }
     },
-    "io.github.tianwening.rimeflow.inputmethod.Hant" : {
+    "io.github.tianwening.inputmethod.RimeFlow.Hant" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {

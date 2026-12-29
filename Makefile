@@ -18,7 +18,7 @@ endif
 RIMEFLOW_BUILD ?= 0
 ifeq ($(RIMEFLOW_BUILD),1)
 APP_NAME := RimeFlow
-APP_BUNDLE_ID := io.github.tianwening.rimeflow.inputmethod
+APP_BUNDLE_ID := io.github.tianwening.inputmethod.RimeFlow
 APP_DISPLAY_NAME := RimeFlow
 APP_INFO_PLIST := resources/Info-RimeFlow.plist
 EXCLUDED_SOURCE_FILE_NAMES := resources/InfoPlist.xcstrings
@@ -195,11 +195,7 @@ endif
 
 package: release $(PACKAGE)
 
-ifeq ($(RIMEFLOW_BUILD),1)
-archive: package
-else
 archive: package package/sign_update
-endif
 	bash package/make_archive
 
 DSTROOT = /Library/Input Methods

@@ -61,14 +61,16 @@ final class SquirrelInstaller {
   }
 
   func register() {
-    let enabledInputModes = enabledModes()
-    if !enabledInputModes.isEmpty {
-      print("User already registered \(SquirrelApp.appName) method(s): \(enabledInputModes.map { $0.identifier })")
-      // Already registered.
-      return
+    if getuid() != 0 {
+      let enabledInputModes = enabledModes()
+      if !enabledInputModes.isEmpty {
+        print("User already registered \(SquirrelApp.appName) method(s): \(enabledInputModes.map { $0.identifier })")
+        // Already registered.
+        return
+      }
     }
-    TISRegisterInputSource(SquirrelApp.appDir as CFURL)
-    print("Registered input source from \(SquirrelApp.appDir)")
+    let error = TISRegisterInputSource(SquirrelApp.appDir as CFURL)
+    print("Register \(error == noErr ? "succeeds" : "fails") for input source from \(SquirrelApp.appDir) (status: \(error))")
   }
 
   func enable(modes: [InputMode] = []) {

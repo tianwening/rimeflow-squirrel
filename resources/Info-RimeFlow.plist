@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>TISInputSourceID</key>
-	<string>io.github.tianwening.rimeflow.inputmethod</string>
+	<string>io.github.tianwening.inputmethod.RimeFlow</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>English</string>
 	<key>CFBundleDisplayName</key>
@@ -28,10 +28,10 @@
 	<dict>
 		<key>tsInputModeListKey</key>
 		<dict>
-			<key>io.github.tianwening.rimeflow.inputmethod.Hans</key>
+			<key>io.github.tianwening.inputmethod.RimeFlow.Hans</key>
 			<dict>
 				<key>TISInputSourceID</key>
-				<string>io.github.tianwening.rimeflow.inputmethod.Hans</string>
+				<string>io.github.tianwening.inputmethod.RimeFlow.Hans</string>
 				<key>TISIntendedLanguage</key>
 				<string>zh-Hans</string>
 				<key>tsInputModeAlternateMenuIconFileKey</key>
@@ -56,10 +56,10 @@
 				<key>tsInputModeScriptKey</key>
 				<string>smUnicodeScript</string>
 			</dict>
-			<key>io.github.tianwening.rimeflow.inputmethod.Hant</key>
+			<key>io.github.tianwening.inputmethod.RimeFlow.Hant</key>
 			<dict>
 				<key>TISInputSourceID</key>
-				<string>io.github.tianwening.rimeflow.inputmethod.Hant</string>
+				<string>io.github.tianwening.inputmethod.RimeFlow.Hant</string>
 				<key>TISIntendedLanguage</key>
 				<string>zh-Hant</string>
 				<key>tsInputModeAlternateMenuIconFileKey</key>
@@ -87,8 +87,8 @@
 		</dict>
 		<key>tsVisibleInputModeOrderedArrayKey</key>
 		<array>
-			<string>io.github.tianwening.rimeflow.inputmethod.Hans</string>
-			<string>io.github.tianwening.rimeflow.inputmethod.Hant</string>
+			<string>io.github.tianwening.inputmethod.RimeFlow.Hans</string>
+			<string>io.github.tianwening.inputmethod.RimeFlow.Hant</string>
 		</array>
 	</dict>
 	<key>InputMethodConnectionName</key>
@@ -106,7 +106,13 @@
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>SUEnableAutomaticChecks</key>
-	<false/>
+	<true/>
+	<key>SUEnableInstallerLauncherService</key>
+	<true/>
+	<key>SUFeedURL</key>
+	<string>https://github.com/tianwening/rimeflow/releases/latest/download/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>3U+O6v9F5+5wnt7HvWs5YSs//qFF1b4HdIXjpvno98o=</string>
 	<key>TICapsLockLanguageSwitchCapable</key>
 	<true/>
 </dict>

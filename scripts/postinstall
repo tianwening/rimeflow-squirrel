@@ -15,6 +15,9 @@ run_as_login_user /usr/bin/killall "${app_name}" > /dev/null || true
 # Post-install deployment inside the signed application bundle would
 # invalidate its code signature and create root-owned Rime data. Rime
 # maintenance runs in the user's data directory when the input method starts.
+if [ "$(/usr/bin/id -u)" -eq 0 ]; then
+    "${squirrel_executable}" --register-input-source || true
+fi
 run_as_login_user "${squirrel_executable}" --register-input-source
 run_as_login_user "${squirrel_executable}" --enable-input-source
 run_as_login_user "${squirrel_executable}" --select-input-source

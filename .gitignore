@@ -12,6 +12,7 @@ data/plum/
 download/
 package/Squirrel*.pkg
 package/RimeFlow*.pkg
+package/RimeFlow*.pkg.sha256
 package/sign/*.pem
 package/test-*
 package/generate_keys
