@@ -131,6 +131,7 @@ struct SquirrelApp {
         NSApp.squirrelAppDelegate.setupRime()
         NSApp.squirrelAppDelegate.startRime(fullCheck: false)
         NSApp.squirrelAppDelegate.loadSettings()
+        RimeFlowSyncManager.shared.startIfConfigured()
         print("\(SquirrelApp.appName) reporting!")
       }
 

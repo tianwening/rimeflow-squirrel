@@ -73,6 +73,7 @@ final class SquirrelApplicationDelegate: NSObject, NSApplicationDelegate, SPUSta
     self.shutdownRime()
     self.startRime(fullCheck: true)
     self.loadSettings()
+    RimeFlowSyncManager.shared.refreshAfterDeploy()
   }
 
   func syncUserData() {

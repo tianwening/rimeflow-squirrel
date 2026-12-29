@@ -243,6 +243,7 @@ final class SquirrelInputController: IMKInputController {
     let menu = NSMenu()
     menu.addItem(deploy)
     menu.addItem(sync)
+    menu.addItem(RimeFlowSyncMenuController.shared.buildSyncMenuItem())
     menu.addItem(logDir)
     menu.addItem(setting)
     menu.addItem(wiki)

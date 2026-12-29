@@ -101,6 +101,10 @@
 		B3EF08EA2F17125E00433A45 /* Rime.icon in Resources */ = {isa = PBXBuildFile; fileRef = B3EF08E92F17125E00433A45 /* Rime.icon */; };
 			F10A20261229000000000001 /* RimeFlow.icns in Resources */ = {isa = PBXBuildFile; fileRef = F10A20261229000000000002 /* RimeFlow.icns */; };
 			F10A20261229000000000003 /* rimeflow.pdf in Resources */ = {isa = PBXBuildFile; fileRef = F10A20261229000000000004 /* rimeflow.pdf */; };
+			A11A00022900000000000001 /* RimeFlowSyncCore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11A00012900000000000001 /* RimeFlowSyncCore.swift */; };
+			A11A00022900000000000002 /* RimeFlowSyncManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11A00012900000000000002 /* RimeFlowSyncManager.swift */; };
+			A11A00022900000000000003 /* RimeFlowSyncStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11A00012900000000000003 /* RimeFlowSyncStore.swift */; };
+			A11A00022900000000000004 /* RimeFlowSyncUI.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11A00012900000000000004 /* RimeFlowSyncUI.swift */; };
 		D26434552706A15100857391 /* QuartzCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = D26434542706A15100857391 /* QuartzCore.framework */; };
 		E93074B70A5C264700470842 /* InputMethodKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = E93074B60A5C264700470842 /* InputMethodKit.framework */; };
 		F45E005F2B8CA81C00179B75 /* UserNotifications.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F45E005E2B8CA81C00179B75 /* UserNotifications.framework */; };
@@ -333,6 +337,10 @@
 		B3EF08E92F17125E00433A45 /* Rime.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; path = Rime.icon; sourceTree = "<group>"; };
 		F10A20261229000000000002 /* RimeFlow.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; name = RimeFlow.icns; path = resources/RimeFlow.icns; sourceTree = "<group>"; };
 		F10A20261229000000000004 /* rimeflow.pdf */ = {isa = PBXFileReference; lastKnownFileType = image.pdf; name = rimeflow.pdf; path = resources/rimeflow.pdf; sourceTree = "<group>"; };
+		A11A00012900000000000001 /* RimeFlowSyncCore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = RimeFlowSyncCore.swift; path = sources/RimeFlowSyncCore.swift; sourceTree = "<group>"; };
+		A11A00012900000000000002 /* RimeFlowSyncManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = RimeFlowSyncManager.swift; path = sources/RimeFlowSyncManager.swift; sourceTree = "<group>"; };
+		A11A00012900000000000003 /* RimeFlowSyncStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = RimeFlowSyncStore.swift; path = sources/RimeFlowSyncStore.swift; sourceTree = "<group>"; };
+		A11A00012900000000000004 /* RimeFlowSyncUI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = RimeFlowSyncUI.swift; path = sources/RimeFlowSyncUI.swift; sourceTree = "<group>"; };
 		D26434542706A15100857391 /* QuartzCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = QuartzCore.framework; path = System/Library/Frameworks/QuartzCore.framework; sourceTree = SDKROOT; };
 		E93074B60A5C264700470842 /* InputMethodKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = InputMethodKit.framework; path = /System/Library/Frameworks/InputMethodKit.framework; sourceTree = "<absolute>"; };
 		F45E005E2B8CA81C00179B75 /* UserNotifications.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = UserNotifications.framework; path = System/Library/Frameworks/UserNotifications.framework; sourceTree = SDKROOT; };
@@ -367,6 +375,10 @@
 				B39771242BED899F0093A49B /* SquirrelConfig.swift */,
 				B35D2FE72BF00839009D156B /* BridgingFunctions.swift */,
 				B38E9B8F2BE9AE1E0036ABEF /* Squirrel-Bridging-Header.h */,
+				A11A00012900000000000001 /* RimeFlowSyncCore.swift */,
+				A11A00012900000000000002 /* RimeFlowSyncManager.swift */,
+				A11A00012900000000000003 /* RimeFlowSyncStore.swift */,
+				A11A00012900000000000004 /* RimeFlowSyncUI.swift */,
 			);
 			name = Sources;
 			sourceTree = "<group>";
@@ -562,6 +574,7 @@
 				44DA7A1614DD581B00C1ED3B /* Copy Shared Support Files */,
 				4407F3CA14EC079A001329FE /* Copy opencc Files */,
 				F17A1CE52026122900000001 /* Copy RimeFlow resources */,
+				A11A00032900000000000005 /* Copy RimeFlow sync core */,
 				44E21A8D16A653AC00C2B08F /* CopyFiles */,
 			);
 			buildRules = (
@@ -651,6 +664,25 @@
 			shellPath = /bin/bash;
 			shellScript = "if [ -z \"${RIMEFLOW_RIME_ICE_DIR:-}\" ]; then\n  exit 0\nfi\n/bin/bash \"${SRCROOT}/package/install_rime_ice\" \"${RIMEFLOW_RIME_ICE_DIR}\" \"${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}/SharedSupport\"\n";
 		};
+		A11A00032900000000000005 /* Copy RimeFlow sync core */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Copy RimeFlow sync core";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/bash;
+			shellScript = "set -euo pipefail\nsrc=\"${SRCROOT}/../../packages/target/macos-universal/librimeflow_sync_core.dylib\"\nif [ ! -f \"${src}\" ]; then\n  if [ \"${RIMEFLOW_REQUIRE_SYNC_CORE:-0}\" = \"1\" ]; then\n    echo \"error: missing ${src}; run scripts/build-macos-sync-core.sh\" >&2\n    exit 1\n  fi\n  exit 0\nfi\ndest=\"${TARGET_BUILD_DIR}/${FRAMEWORKS_FOLDER_PATH}\"\nmkdir -p \"${dest}\"\ncp \"${src}\" \"${dest}/librimeflow_sync_core.dylib\"\n";
+		};
 /* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -668,6 +700,10 @@
 				B38E9B912BE9AE1E0036ABEF /* SquirrelApplicationDelegate.swift in Sources */,
 				B39771272BED9B250093A49B /* SquirrelTheme.swift in Sources */,
 				B35D2FE82BF00839009D156B /* BridgingFunctions.swift in Sources */,
+				A11A00022900000000000001 /* RimeFlowSyncCore.swift in Sources */,
+				A11A00022900000000000002 /* RimeFlowSyncManager.swift in Sources */,
+				A11A00022900000000000003 /* RimeFlowSyncStore.swift in Sources */,
+				A11A00022900000000000004 /* RimeFlowSyncUI.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
