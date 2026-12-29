@@ -678,10 +678,11 @@
 			outputFileListPaths = (
 			);
 			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(FRAMEWORKS_FOLDER_PATH)/librimeflow_sync_core.dylib",
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/bash;
-			shellScript = "set -euo pipefail\nsrc=\"${SRCROOT}/../../packages/target/macos-universal/librimeflow_sync_core.dylib\"\nif [ ! -f \"${src}\" ]; then\n  if [ \"${RIMEFLOW_REQUIRE_SYNC_CORE:-0}\" = \"1\" ]; then\n    echo \"error: missing ${src}; run scripts/build-macos-sync-core.sh\" >&2\n    exit 1\n  fi\n  exit 0\nfi\ndest=\"${TARGET_BUILD_DIR}/${FRAMEWORKS_FOLDER_PATH}\"\nmkdir -p \"${dest}\"\ncp \"${src}\" \"${dest}/librimeflow_sync_core.dylib\"\n";
+			shellScript = "set -euo pipefail\nsrc=\"${SRCROOT}/../../packages/target/macos-universal/librimeflow_sync_core.dylib\"\nif [ ! -f \"${src}\" ]; then\n  if [ \"${RIMEFLOW_REQUIRE_SYNC_CORE:-0}\" = \"1\" ]; then\n    echo \"error: missing ${src}; run scripts/build-macos-sync-core.sh\" >&2\n    exit 1\n  fi\n  exit 0\nfi\ndest=\"${TARGET_BUILD_DIR}/${FRAMEWORKS_FOLDER_PATH}\"\nif [ ! -d \"${dest}\" ]; then\n  mkdir -p \"${dest}\"\nfi\ncp \"${src}\" \"${dest}/librimeflow_sync_core.dylib\"\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
