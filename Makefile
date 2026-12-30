@@ -181,6 +181,16 @@ endif
 
 BUILD_SETTINGS += COMPILER_INDEX_STORE_ENABLE=YES
 
+ifeq ($(RIMEFLOW_BUILD),1)
+ifneq ($(strip $(RIMEFLOW_RIME_ICE_DIR)),)
+else
+$(error RIMEFLOW_BUILD=1 requires RIMEFLOW_RIME_ICE_DIR; prepare it with scripts/prepare-rime-ice.mjs or build through scripts/build-client.sh macos)
+endif
+ifneq ($(wildcard $(RIMEFLOW_RIME_ICE_DIR)/rime_ice.schema.yaml),)
+else
+$(error RIMEFLOW_RIME_ICE_DIR does not contain rime_ice.schema.yaml: $(RIMEFLOW_RIME_ICE_DIR))
+endif
+endif
 ifneq ($(strip $(RIMEFLOW_RIME_ICE_DIR)),)
 BUILD_SETTINGS += ENABLE_USER_SCRIPT_SANDBOXING=NO
 endif

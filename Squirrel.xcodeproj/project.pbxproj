@@ -677,7 +677,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/bash;
-			shellScript = "if [ \"${PRODUCT_BUNDLE_IDENTIFIER:-}\" = \"io.github.tianwening.inputmethod.RimeFlow\" ]; then\n  shared_dir=\"${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}/SharedSupport\"\n  /bin/mkdir -p \"${shared_dir}\"\n  /bin/cp \"${SRCROOT}/data/squirrel-rimeflow.yaml\" \"${shared_dir}/squirrel.yaml\"\nfi\nif [ -z \"${RIMEFLOW_RIME_ICE_DIR:-}\" ]; then\n  exit 0\nfi\n/bin/bash \"${SRCROOT}/package/install_rime_ice\" \"${RIMEFLOW_RIME_ICE_DIR}\" \"${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}/SharedSupport\"\n";
+			shellScript = "set -euo pipefail\nif [ \"${PRODUCT_BUNDLE_IDENTIFIER:-}\" = \"io.github.tianwening.inputmethod.RimeFlow\" ]; then\n  shared_dir=\"${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}/SharedSupport\"\n  /bin/mkdir -p \"${shared_dir}\"\n  /bin/cp \"${SRCROOT}/data/squirrel-rimeflow.yaml\" \"${shared_dir}/squirrel.yaml\"\nfi\nif [ -z \"${RIMEFLOW_RIME_ICE_DIR:-}\" ]; then\n  exit 0\nfi\n/bin/bash \"${SRCROOT}/package/install_rime_ice\" \"${RIMEFLOW_RIME_ICE_DIR}\" \"${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}/SharedSupport\"\n";
 		};
 		A11A00032900000000000005 /* Copy RimeFlow sync core */ = {
 			isa = PBXShellScriptBuildPhase;
