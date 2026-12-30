@@ -8,7 +8,21 @@ source common.sh
 
 app_name="${RIMEFLOW_APP_NAME:-Squirrel}"
 app_version="$(get_app_version)"
-target_pkg="${app_name}-${app_version}.pkg"
+requested_arch="${RIMEFLOW_MACOS_ARCH:-}"
+if [ "${RIMEFLOW_BUILD:-0}" = "1" ]; then
+    case "${requested_arch}" in
+        arm64|x86_64) ;;
+        *)
+            echo >&2 "ERROR: RIMEFLOW_MACOS_ARCH must be arm64 or x86_64 for RimeFlow builds"
+            exit 1
+            ;;
+    esac
+    source_pkg="${app_name}-${requested_arch}.pkg"
+    target_pkg="${app_name}-${app_version}-${requested_arch}.pkg"
+else
+    source_pkg="${app_name}.pkg"
+    target_pkg="${app_name}-${app_version}.pkg"
+fi
 download_url="https://github.com/rime/squirrel/releases/download/${app_version}/${target_pkg}"
 
 verify_archive() {
@@ -26,7 +40,11 @@ create_archive() {
         echo >&2 "ERROR: target archive already exists: ${target_pkg}"
         exit 1
     fi
-    cp "${app_name}.pkg" "${target_pkg}"
+    if [ "${RIMEFLOW_BUILD:-0}" = "1" ]; then
+        mv "${source_pkg}" "${target_pkg}"
+    else
+        cp "${source_pkg}" "${target_pkg}"
+    fi
     echo 'sha256 checksum:'
     shasum -a 256 "${target_pkg}"
 }
@@ -61,20 +79,13 @@ if [ "${RIMEFLOW_BUILD:-0}" = "1" ]; then
         exit 1
     fi
 
-    release_tag="${RIMEFLOW_RELEASE_TAG:-}"
-    if [ -z "${release_tag}" ]; then
-        if [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then
-            release_tag="${GITHUB_REF_NAME}"
-        else
-            release_tag="v${app_version}"
-        fi
-    fi
+    release_tag="${RIMEFLOW_RELEASE_TAG:-v${app_version}}"
     repository="${GITHUB_REPOSITORY:-tianwening/rimeflow}"
     download_url="https://github.com/${repository}/releases/download/${release_tag}/${target_pkg}"
-    appcast_url="https://github.com/${repository}/releases/latest/download/appcast.xml"
+    appcast_file="appcast-${requested_arch}.xml"
+    appcast_url="https://github.com/${repository}/releases/latest/download/${appcast_file}"
     pub_date="$(TZ=UTC date '+%a, %d %b %Y %H:%M:%S +0000')"
 
-    appcast_file='appcast.xml'
     cat > "${appcast_file}" << EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
@@ -89,6 +100,7 @@ if [ "${RIMEFLOW_BUILD:-0}" = "1" ]; then
       <pubDate>${pub_date}</pubDate>
       <enclosure url="${download_url}"
                  sparkle:version="${app_version}"
+                 sparkle:shortVersionString="${app_version}"
                  sparkle:edSignature="${edSignature}"
                  length="${length}"
                  type="application/octet-stream"/>
@@ -96,6 +108,10 @@ if [ "${RIMEFLOW_BUILD:-0}" = "1" ]; then
   </channel>
 </rss>
 EOF
+    if ! ./sign_update --verify --ed-key-file "${RIMEFLOW_SPARKLE_EDDSA_KEY_FILE}" "${target_pkg}" "${edSignature}"; then
+        echo >&2 "ERROR: generated Sparkle appcast signature failed verification."
+        exit 1
+    fi
     echo "RimeFlow appcast generated: package/${appcast_file}"
     exit 0
 fi

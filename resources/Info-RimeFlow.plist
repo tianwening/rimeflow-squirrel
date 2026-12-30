@@ -110,7 +110,7 @@
 	<key>SUEnableInstallerLauncherService</key>
 	<true/>
 	<key>SUFeedURL</key>
-	<string>https://github.com/tianwening/rimeflow/releases/latest/download/appcast.xml</string>
+	<string>$(RIMEFLOW_SU_FEED_URL)</string>
 	<key>SUPublicEDKey</key>
 	<string>3U+O6v9F5+5wnt7HvWs5YSs//qFF1b4HdIXjpvno98o=</string>
 	<key>TICapsLockLanguageSwitchCapable</key>

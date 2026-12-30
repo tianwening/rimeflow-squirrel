@@ -3,8 +3,20 @@ set -euo pipefail
 
 login_user="$(/usr/bin/stat -f%Su /dev/console)"
 app_name="${RIMEFLOW_APP_NAME:-Squirrel}"
+package_arch=""
 squirrel_app_root="${DSTROOT}/${app_name}.app"
 squirrel_executable="${squirrel_app_root}/Contents/MacOS/${app_name}"
+
+if [ -n "${package_arch}" ]; then
+    current_arch="$(/usr/bin/uname -m)"
+    if [ "$(/usr/sbin/sysctl -n sysctl.proc_translated 2>/dev/null || echo 0)" = "1" ]; then
+        current_arch="arm64"
+    fi
+    if [ "${current_arch}" != "${package_arch}" ]; then
+        echo "Package architecture mismatch: ${app_name} is built for ${package_arch}, but this Mac is ${current_arch}." >&2
+        exit 1
+    fi
+fi
 
 run_as_login_user() {
     if [ -z "${login_user}" ] || [ "${login_user}" = "root" ]; then

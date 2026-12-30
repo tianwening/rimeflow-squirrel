@@ -34,3 +34,14 @@ if [[ -d "$source_dir/.rimeflow" ]]; then
   mkdir -p "$shared_support/rimeflow"
   cp -R "$source_dir/.rimeflow/." "$shared_support/rimeflow/"
 fi
+
+default_yaml="$shared_support/default.yaml"
+if [[ ! -f "$default_yaml" ]]; then
+  echo "Missing default.yaml after installing rime-ice into $shared_support" >&2
+  exit 1
+fi
+/usr/bin/perl -0pi -e 's/(^[ \t]*page_size:[ \t]*)\d+/${1}7/m' "$default_yaml"
+if ! /usr/bin/grep -Eq '^[[:space:]]*page_size:[[:space:]]*7([[:space:]]|$)' "$default_yaml"; then
+  echo "Failed to set menu/page_size to 7 in $default_yaml" >&2
+  exit 1
+fi

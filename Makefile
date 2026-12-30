@@ -1,4 +1,4 @@
-.PHONY: all install deps release debug package archive
+.PHONY: all install deps release debug package package-all package-one archive archive-all archive-one
 
 all: release
 install: install-release
@@ -32,6 +32,18 @@ APP_DISPLAY_NAME := RimeFlow
 APP_INFO_PLIST := resources/Info-RimeFlow.plist
 APP_ICON_NAME :=
 EXCLUDED_SOURCE_FILE_NAMES := resources/InfoPlist.xcstrings Rime.icon rime.pdf
+RIMEFLOW_ARCHS ?= arm64 x86_64
+MACOS_ARCH ?= $(shell uname -m)
+unexpected_rimflow_archs := $(filter-out arm64 x86_64,$(RIMEFLOW_ARCHS))
+ifneq ($(strip $(unexpected_rimflow_archs)),)
+$(error RIMEFLOW_ARCHS must contain only arm64 and x86_64)
+endif
+ifeq ($(strip $(MACOS_ARCH)),)
+$(error MACOS_ARCH must be arm64 or x86_64)
+endif
+ifeq ($(filter $(MACOS_ARCH),arm64 x86_64),)
+$(error MACOS_ARCH must be arm64 or x86_64)
+endif
 else
 APP_NAME := Squirrel
 APP_BUNDLE_ID := im.rime.inputmethod.Squirrel
@@ -43,13 +55,26 @@ endif
 
 RIMEFLOW_APP_NAME := $(APP_NAME)
 RIMEFLOW_BUNDLE_ID := $(APP_BUNDLE_ID)
+RIMEFLOW_MACOS_ARCH :=
+ifeq ($(RIMEFLOW_BUILD),1)
+RIMEFLOW_MACOS_ARCH := $(MACOS_ARCH)
+endif
 export RIMEFLOW_BUILD
 export RIMEFLOW_APP_NAME
 export RIMEFLOW_BUNDLE_ID
+export RIMEFLOW_MACOS_ARCH
 
 RIME_BIN_DIR = librime/dist/bin
 RIME_LIB_DIR = librime/dist/lib
-DERIVED_DATA_PATH = build
+ifeq ($(RIMEFLOW_BUILD),1)
+DERIVED_DATA_PATH ?= build/$(MACOS_ARCH)
+PACKAGE = package/$(APP_NAME)-$(MACOS_ARCH).pkg
+else
+DERIVED_DATA_PATH ?= build
+PACKAGE = package/$(APP_NAME).pkg
+endif
+APP_BUNDLE_PATH = $(DERIVED_DATA_PATH)/Build/Products/Release/$(APP_NAME).app
+.PHONY: $(PACKAGE)
 
 RIME_LIBRARY_FILE_NAME = librime.1.dylib
 RIME_LIBRARY = lib/$(RIME_LIBRARY_FILE_NAME)
@@ -66,8 +91,6 @@ OPENCC_DATA = data/opencc/TSCharacters.ocd2 \
 	data/opencc/TSPhrases.ocd2 \
 	data/opencc/t2s.json
 SPARKLE_FRAMEWORK = Frameworks/Sparkle.framework
-PACKAGE = package/$(APP_NAME).pkg
-.PHONY: $(PACKAGE)
 DEPS_CHECK = $(RIME_LIBRARY) $(PLUM_DATA) $(OPENCC_DATA) $(SPARKLE_FRAMEWORK)
 
 OPENCC_DATA_OUTPUT = librime/share/opencc/*.*
@@ -131,11 +154,16 @@ copy-opencc-data:
 
 deps: librime data
 
-ifdef ARCHS
-BUILD_SETTINGS += ARCHS="$(ARCHS)"
+ifeq ($(RIMEFLOW_BUILD),1)
+BUILD_ARCHS := $(MACOS_ARCH)
+else
+BUILD_ARCHS := $(ARCHS)
+endif
+ifneq ($(strip $(BUILD_ARCHS)),)
+BUILD_SETTINGS += ARCHS="$(BUILD_ARCHS)"
 BUILD_SETTINGS += ONLY_ACTIVE_ARCH=NO
 _=$() $()
-export CMAKE_OSX_ARCHITECTURES = $(subst $(_),;,$(ARCHS))
+export CMAKE_OSX_ARCHITECTURES = $(subst $(_),;,$(BUILD_ARCHS))
 endif
 
 BUILD_SETTINGS += PRODUCT_NAME="$(APP_NAME)"
@@ -155,6 +183,9 @@ BUILD_SETTINGS += COMPILER_INDEX_STORE_ENABLE=YES
 
 ifneq ($(strip $(RIMEFLOW_RIME_ICE_DIR)),)
 BUILD_SETTINGS += ENABLE_USER_SCRIPT_SANDBOXING=NO
+endif
+ifeq ($(RIMEFLOW_BUILD),1)
+BUILD_SETTINGS += RIMEFLOW_SU_FEED_URL="https://github.com/tianwening/rimeflow/releases/latest/download/appcast-$(MACOS_ARCH).xml"
 endif
 
 release: $(DEPS_CHECK)
@@ -194,6 +225,9 @@ clean-sparkle:
 	rm -rf Sparkle/build > /dev/null 2>&1 || true
 
 $(PACKAGE):
+ifeq ($(RIMEFLOW_BUILD),1)
+	bash package/thin_app "$(APP_BUNDLE_PATH)" "$(MACOS_ARCH)"
+endif
 ifdef DEV_ID
 	bash package/sign_app "$(DEV_ID)" "$(DERIVED_DATA_PATH)"
 else ifdef RIMEFLOW_SIGN_IDENTITY
@@ -201,11 +235,12 @@ else ifdef RIMEFLOW_SIGN_IDENTITY
 else ifeq ($(RIMEFLOW_BUILD),1)
 ifeq ($(RIMEFLOW_ALLOW_UNSIGNED),1)
 	@echo "Warning: building an explicitly unsigned RimeFlow package (RIMEFLOW_ALLOW_UNSIGNED=1)." >&2
+	codesign --force --deep --sign - "$(APP_BUNDLE_PATH)"
 else
 	@echo "error: refusing to package RimeFlow without a signing identity" >&2; exit 1
 endif
 endif
-	bash package/make_package "$(DERIVED_DATA_PATH)"
+	bash package/make_package "$(DERIVED_DATA_PATH)" "$(notdir $(PACKAGE))"
 ifdef DEV_ID
 	productsign --sign "Developer ID Installer: $(DEV_ID)" "$(PACKAGE)" package/$(APP_NAME)-signed.pkg
 	rm "$(PACKAGE)"
@@ -214,10 +249,38 @@ ifdef DEV_ID
 	xcrun stapler staple "$(PACKAGE)"
 endif
 
+ifeq ($(RIMEFLOW_BUILD),1)
+package: package-all
+
+package-all:
+	@set -e; for arch in $(RIMEFLOW_ARCHS); do \
+		echo "Building RimeFlow package for $$arch..."; \
+		$(MAKE) MACOS_ARCH=$$arch DERIVED_DATA_PATH=build/$$arch package-one; \
+	done
+
+package-one: release $(PACKAGE)
+
+archive: archive-all
+
+archive-all:
+	@set -e; for arch in $(RIMEFLOW_ARCHS); do \
+		echo "Building RimeFlow archive for $$arch..."; \
+		$(MAKE) MACOS_ARCH=$$arch DERIVED_DATA_PATH=build/$$arch archive-one; \
+	done
+
+archive-one: package-one package/sign_update
+	bash package/make_archive
+else
 package: release $(PACKAGE)
 
 archive: package package/sign_update
 	bash package/make_archive
+
+package-all: package
+package-one: package
+archive-all: archive
+archive-one: archive
+endif
 
 DSTROOT = /Library/Input Methods
 SQUIRREL_APP_ROOT = $(DSTROOT)/$(APP_NAME).app
