@@ -8,15 +8,79 @@
 import AppKit
 
 final class SquirrelPanel: NSPanel {
+  enum InputMode {
+    case chinese
+    case ascii
+    case fullWidth
+    case halfWidth
+
+    static let size = NSSize(width: 18, height: 18)
+    private static let fullWidthGlyph = widthGlyph("全")
+    private static let halfWidthGlyph = widthGlyph("半")
+
+    init?(option: String, enabled: Bool) {
+      switch option {
+      case "ascii_mode":
+        self = enabled ? .ascii : .chinese
+      case "full_shape":
+        self = enabled ? .fullWidth : .halfWidth
+      default:
+        return nil
+      }
+    }
+
+    var image: NSImage? {
+      switch self {
+      case .chinese:
+        return NSImage(named: "RimeFlowChineseMode")
+      case .ascii:
+        return NSImage(named: "RimeFlowEnglishMode")
+      case .fullWidth:
+        return Self.fullWidthGlyph
+      case .halfWidth:
+        return Self.halfWidthGlyph
+      }
+    }
+
+    func color(dark: Bool) -> NSColor {
+      switch (self, dark) {
+      case (.chinese, false):
+        return NSColor(srgbRed: 59 / 255, green: 104 / 255, blue: 95 / 255, alpha: 1)
+      case (.chinese, true):
+        return NSColor(srgbRed: 154 / 255, green: 195 / 255, blue: 183 / 255, alpha: 1)
+      case (_, false):
+        return NSColor(srgbRed: 41 / 255, green: 36 / 255, blue: 31 / 255, alpha: 1)
+      case (_, true):
+        return NSColor(srgbRed: 241 / 255, green: 232 / 255, blue: 220 / 255, alpha: 1)
+      }
+    }
+
+    private static func widthGlyph(_ character: String) -> NSImage {
+      let font = NSFont(name: "PingFangSC-Medium", size: 14) ?? .systemFont(ofSize: 14, weight: .medium)
+      let text = NSAttributedString(string: character, attributes: [
+        .font: font,
+        .foregroundColor: NSColor.black
+      ])
+      let textSize = text.size()
+      let image = NSImage(size: size, flipped: false) { rect in
+        text.draw(at: NSPoint(x: rect.midX - textSize.width / 2, y: rect.midY - textSize.height / 2))
+        return true
+      }
+      image.isTemplate = true
+      return image
+    }
+  }
+
   private let view: SquirrelView
   private let back: NSVisualEffectView
+  private var inputModeView: NSImageView?
   var inputController: SquirrelInputController?
 
   var position: NSRect
   private var screenRect: NSRect = .zero
   private var maxHeight: CGFloat = 0
 
-  private var statusMessage: String = ""
+  private var pendingStatus: (message: String, inputMode: InputMode?)?
   private var statusTimer: Timer?
 
   private var preedit: String = ""
@@ -171,13 +235,13 @@ final class SquirrelPanel: NSPanel {
     cursorIndex = index
 
     if !candidates.isEmpty || !preedit.isEmpty {
-      statusMessage = ""
+      pendingStatus = nil
       statusTimer?.invalidate()
       statusTimer = nil
     } else {
-      if !statusMessage.isEmpty {
-        show(status: statusMessage)
-        statusMessage = ""
+      if let pendingStatus {
+        self.pendingStatus = nil
+        show(status: pendingStatus.message, inputMode: pendingStatus.inputMode)
       } else if statusTimer == nil {
         hide()
       }
@@ -287,22 +351,24 @@ final class SquirrelPanel: NSPanel {
     show()
   }
 
-  func updateStatus(long longMessage: String, short shortMessage: String) {
-    let theme = view.currentTheme
-    switch theme.statusMessageType {
+  func updateStatus(long longMessage: String, short shortMessage: String, inputMode: InputMode? = nil) {
+    let type = view.currentTheme.statusMessageType
+    let message: String
+    switch type {
     case .mix:
-      statusMessage = shortMessage.isEmpty ? longMessage : shortMessage
+      message = shortMessage.isEmpty ? longMessage : shortMessage
     case .long:
-      statusMessage = longMessage
+      message = longMessage
     case .short:
       if !shortMessage.isEmpty {
-        statusMessage = shortMessage
+        message = shortMessage
       } else if let initial = longMessage.first {
-        statusMessage = String(initial)
+        message = String(initial)
       } else {
-        statusMessage = ""
+        message = ""
       }
     }
+    pendingStatus = message.isEmpty ? nil : (message, type == .long ? nil : inputMode)
   }
 
   func load(config: SquirrelConfig, forDarkMode isDark: Bool) {
@@ -356,6 +422,13 @@ private extension SquirrelPanel {
   // SquirrelView.drawRect
   // swiftlint:disable:next cyclomatic_complexity
   func show() {
+    if inputModeView?.isHidden == false {
+      inputModeView?.isHidden = true
+      view.isHidden = false
+      view.textView.isHidden = false
+      ignoresMouseEvents = false
+      hasShadow = true
+    }
     currentScreen()
     let theme = view.currentTheme
     if theme.native || view.darkTheme.available {
@@ -458,20 +531,66 @@ private extension SquirrelPanel {
     // voila!
   }
 
-  func show(status message: String) {
-    let theme = view.currentTheme
-    let text = NSMutableAttributedString(string: message, attributes: theme.attrs)
-    text.addAttribute(.paragraphStyle, value: theme.paragraphStyle, range: NSRange(location: 0, length: text.length))
-    view.textContentStorage.attributedString = text
-    view.textView.setLayoutOrientation(vertical ? .vertical : .horizontal)
-    view.drawView(candidateRanges: [NSRange(location: 0, length: text.length)], hilightedIndex: -1,
-                  preeditRange: .empty, highlightedPreeditRange: .empty, canPageUp: false, canPageDown: false)
-    show()
+  func show(status message: String, inputMode: InputMode?) {
+    let showedGlyph = inputMode.map { show(inputMode: $0, label: message) } ?? false
+    if !showedGlyph {
+      let theme = view.currentTheme
+      let text = NSMutableAttributedString(string: message, attributes: theme.attrs)
+      text.addAttribute(.paragraphStyle, value: theme.paragraphStyle, range: NSRange(location: 0, length: text.length))
+      view.textContentStorage.attributedString = text
+      view.textView.setLayoutOrientation(vertical ? .vertical : .horizontal)
+      view.drawView(candidateRanges: [NSRange(location: 0, length: text.length)], hilightedIndex: -1,
+                    preeditRange: .empty, highlightedPreeditRange: .empty, canPageUp: false, canPageDown: false)
+      show()
+    }
 
     statusTimer?.invalidate()
     statusTimer = Timer.scheduledTimer(withTimeInterval: SquirrelTheme.showStatusDuration, repeats: false) { _ in
       self.hide()
     }
+  }
+
+  func show(inputMode: InputMode, label: String) -> Bool {
+    guard let contentView, let image = inputMode.image else {
+      return false
+    }
+
+    let glyphView = inputModeView ?? NSImageView()
+    if inputModeView == nil {
+      inputModeView = glyphView
+      glyphView.imageScaling = .scaleProportionallyUpOrDown
+      contentView.addSubview(glyphView)
+    }
+
+    currentScreen()
+    let size = InputMode.size
+    let gap = SquirrelTheme.offsetHeight
+    var origin = NSPoint(x: position.minX - size.width / 2, y: position.minY - size.height - gap)
+    if vertical {
+      origin = NSPoint(x: position.minX - size.width - gap, y: position.midY - size.height / 2)
+      if origin.x < screenRect.minX {
+        origin.x = position.maxX + gap
+      }
+    } else if origin.y < screenRect.minY {
+      origin.y = position.maxY + gap
+    }
+    origin.x = max(screenRect.minX, min(origin.x, screenRect.maxX - size.width))
+    origin.y = max(screenRect.minY, min(origin.y, screenRect.maxY - size.height))
+
+    setFrame(NSRect(origin: origin, size: size), display: false)
+    back.isHidden = true
+    view.isHidden = true
+    view.textView.isHidden = true
+    glyphView.frame = contentView.bounds
+    glyphView.image = image
+    glyphView.contentTintColor = inputMode.color(dark: view.isDark)
+    glyphView.setAccessibilityLabel(label)
+    glyphView.isHidden = false
+    ignoresMouseEvents = true
+    hasShadow = false
+    alphaValue = 1
+    orderFront(nil)
+    return true
   }
 
   func convert(range: Range<String.Index>, in string: String) -> NSRange {

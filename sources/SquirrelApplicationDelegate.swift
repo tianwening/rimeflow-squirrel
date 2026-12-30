@@ -422,16 +422,17 @@ private func notificationHandler(contextObject: UnsafeMutableRawPointer?, sessio
         let stateLabelShort = delegate.rimeAPI.get_state_label_abbreviated(sessionId, name, state, true)
         let longLabel = stateLabelLong.str.map { String(cString: $0) }
         let shortLabel = stateLabelShort.str.map { String(cString: $0) }
-        delegate.showStatusMessage(msgTextLong: longLabel, msgTextShort: shortLabel)
+        let inputMode = SquirrelApp.isUpstreamIdentity ? nil : SquirrelPanel.InputMode(option: optionName, enabled: state)
+        delegate.showStatusMessage(msgTextLong: longLabel, msgTextShort: shortLabel, inputMode: inputMode)
       }
     }
   }
 }
 
 private extension SquirrelApplicationDelegate {
-  func showStatusMessage(msgTextLong: String?, msgTextShort: String?) {
+  func showStatusMessage(msgTextLong: String?, msgTextShort: String?, inputMode: SquirrelPanel.InputMode? = nil) {
     if !(msgTextLong ?? "").isEmpty || !(msgTextShort ?? "").isEmpty {
-      panel?.updateStatus(long: msgTextLong ?? "", short: msgTextShort ?? "")
+      panel?.updateStatus(long: msgTextLong ?? "", short: msgTextShort ?? "", inputMode: inputMode)
     }
   }
 
