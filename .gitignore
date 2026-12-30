@@ -18,6 +18,7 @@ package/test-*
 package/generate_keys
 package/sign_update
 package/*.xml
+tmp/
 *~
 .*.swp
 .DS_Store

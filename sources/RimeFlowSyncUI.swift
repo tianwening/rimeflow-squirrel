@@ -379,9 +379,7 @@ final class RimeFlowPairingWindowController: NSWindowController, NSWindowDelegat
 
   @objc private func copyURIClicked() {
     guard !activeURI.isEmpty else { return }
-    let pasteboard = NSPasteboard.general
-    pasteboard.clearContents()
-    pasteboard.setString(activeURI, forType: .string)
+    RimeFlowSyncManager.shared.copySensitiveLocalString(activeURI)
     statusLabel.stringValue = "已复制一次性配对链接到剪贴板，请勿公开分享。"
   }
 

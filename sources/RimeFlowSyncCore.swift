@@ -47,6 +47,23 @@ struct RimeFlowHTTPRequestSpec: Decodable {
   let body: String?
 }
 
+struct RimeFlowOutboxRequest: Decodable {
+  let messageID: String
+  let request: RimeFlowHTTPRequestSpec
+
+  enum CodingKeys: String, CodingKey {
+    case messageID = "message_id"
+    case request
+  }
+}
+
+struct RimeFlowOutboxAckOutcome: Decodable {
+  let removed: Bool
+  let retryable: Bool
+  let status: UInt16
+  let error: String?
+}
+
 struct RimeFlowClientStatus: Codable, Equatable {
   let phase: String
   let serverURL: String
@@ -332,6 +349,9 @@ final class RimeFlowCoreLibrary {
   let clientHandleHTTPError: ClientHandleHTTPErrorFn
   let clientRecordRemoteWrite: ClientRecordRemoteWriteFn
   let clientPrepareClipboardSend: ClientPrepareClipboardSendFn
+  let clientQueueClipboardSend: ClientPrepareClipboardSendFn
+  let clientPrepareOutboxFlush: ClientNoArgFn
+  let clientApplyOutboxResponse: ClientApplyWithStringFn
   let clientPrepareRegister: ClientPrepareRegisterFn
   let clientApplyRegister: ClientApplyRegisterFn
   let clientPrepareCreateInvite: ClientPrepareCreateInviteFn
@@ -392,6 +412,9 @@ final class RimeFlowCoreLibrary {
     self.clientHandleHTTPError = try load("rimeflow_client_handle_http_error")
     self.clientRecordRemoteWrite = try load("rimeflow_client_record_remote_write")
     self.clientPrepareClipboardSend = try load("rimeflow_client_prepare_clipboard_send")
+    self.clientQueueClipboardSend = try load("rimeflow_client_queue_clipboard_send")
+    self.clientPrepareOutboxFlush = try load("rimeflow_client_prepare_outbox_flush")
+    self.clientApplyOutboxResponse = try load("rimeflow_client_apply_outbox_response")
     self.clientPrepareRegister = try load("rimeflow_client_prepare_register")
     self.clientApplyRegister = try load("rimeflow_client_apply_register")
     self.clientPrepareCreateInvite = try load("rimeflow_client_prepare_create_invite")
@@ -614,6 +637,34 @@ final class RimeFlowClientHandle {
     }
     let response = try library.takeJSONObject(raw)
     return try decodeField(response["requests"], as: [RimeFlowHTTPRequestSpec].self)
+  }
+
+  func queueClipboardSend(text: String, nowUnixMs: Int64, sourceApp: String?) throws -> [RimeFlowOutboxRequest] {
+    let raw: UnsafeMutablePointer<CChar>? = text.withCString { textPtr in
+      if let sourceApp, !sourceApp.isEmpty {
+        return sourceApp.withCString { appPtr in
+          library.clientQueueClipboardSend(pointer, textPtr, nowUnixMs, appPtr)
+        }
+      }
+      return library.clientQueueClipboardSend(pointer, textPtr, nowUnixMs, nil)
+    }
+    let response = try library.takeJSONObject(raw)
+    return try decodeField(response["items"], as: [RimeFlowOutboxRequest].self)
+  }
+
+  func prepareOutboxFlush() throws -> [RimeFlowOutboxRequest] {
+    let response = try library.takeJSONObject(library.clientPrepareOutboxFlush(pointer))
+    return try decodeField(response["items"], as: [RimeFlowOutboxRequest].self)
+  }
+
+  func applyOutboxResponse(messageID: String, status: UInt16, body: String) throws -> RimeFlowOutboxAckOutcome {
+    let raw = messageID.withCString { idPtr in
+      body.withCString { bodyPtr in
+        library.clientApplyOutboxResponse(pointer, idPtr, status, bodyPtr)
+      }
+    }
+    let response = try library.takeJSONObject(raw)
+    return try decodeField(response["outcome"], as: RimeFlowOutboxAckOutcome.self)
   }
 
   func prepareRegister(serverURL: String, displayName: String, platform: String = "macos") throws -> (identityJSON: String, request: RimeFlowHTTPRequestSpec) {

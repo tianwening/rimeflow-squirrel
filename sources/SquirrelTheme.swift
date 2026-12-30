@@ -191,7 +191,13 @@ final class SquirrelTheme {
     }
   }
 
-  func load(config: SquirrelConfig, dark: Bool) {
+  func load(
+    config: SquirrelConfig,
+    dark: Bool,
+    schemeOverride: String? = nil,
+    linearOverride: Bool? = nil,
+    previewOverrides: PreviewOverrides? = nil
+  ) {
     linear ?= config.getString("style/candidate_list_layout").map { $0 == "linear" }
     vertical ?= config.getString("style/text_orientation").map { $0 == "vertical" }
     inlinePreedit ?= config.getBool("style/inline_preedit")
@@ -223,7 +229,7 @@ final class SquirrelTheme {
     var commentFontSize = config.getDouble("style/comment_font_point")
 
     let colorSchemeOption = dark ? "style/color_scheme_dark" : "style/color_scheme"
-    if let colorScheme = config.getString(colorSchemeOption) {
+    if let colorScheme = schemeOverride ?? config.getString(colorSchemeOption) {
       if colorScheme != "native" {
         native = false
         let prefix = "preset_color_schemes/\(colorScheme)"
@@ -277,12 +283,57 @@ final class SquirrelTheme {
       available = false
     }
 
+    if let linearOverride {
+      linear = linearOverride
+    }
+    if let previewOverrides {
+      inlinePreedit ?= previewOverrides.inlinePreedit
+      inlineCandidate ?= previewOverrides.inlineCandidate
+      showPaging ?= previewOverrides.showPaging
+      translucency ?= previewOverrides.translucency
+      memorizeSize ?= previewOverrides.memorizeSize
+      candidateFormat ?= previewOverrides.candidateFormat
+      fontName ?= previewOverrides.fontFace
+      fontSize ?= previewOverrides.fontPoint
+      labelFontSize ?= previewOverrides.labelFontPoint
+      commentFontSize ?= previewOverrides.commentFontPoint
+      cornerRadius ?= previewOverrides.cornerRadius
+      hilitedCornerRadius ?= previewOverrides.hilitedCornerRadius
+      borderWidth ?= previewOverrides.borderWidth
+      borderHeight ?= previewOverrides.borderHeight
+      linespace ?= previewOverrides.lineSpacing
+      preeditLinespace ?= previewOverrides.preeditSpacing
+      alpha ?= previewOverrides.alpha.map { min(1, max(0, $0)) }
+      shadowSize ?= previewOverrides.shadowSize.map { max(0, $0) }
+    }
+
     fonts = decodeFonts(from: fontName)
     self.fontSize = fontSize
     labelFonts = decodeFonts(from: labelFontName ?? fontName)
     self.labelFontSize = labelFontSize
     commentFonts = decodeFonts(from: commentFontName ?? fontName)
     self.commentFontSize = commentFontSize
+  }
+
+  struct PreviewOverrides {
+    var inlinePreedit: Bool?
+    var inlineCandidate: Bool?
+    var showPaging: Bool?
+    var translucency: Bool?
+    var memorizeSize: Bool?
+    var candidateFormat: String?
+    var fontFace: String?
+    var fontPoint: CGFloat?
+    var labelFontPoint: CGFloat?
+    var commentFontPoint: CGFloat?
+    var cornerRadius: CGFloat?
+    var hilitedCornerRadius: CGFloat?
+    var borderWidth: CGFloat?
+    var borderHeight: CGFloat?
+    var lineSpacing: CGFloat?
+    var preeditSpacing: CGFloat?
+    var alpha: CGFloat?
+    var shadowSize: CGFloat?
   }
 }
 

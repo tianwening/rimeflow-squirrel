@@ -28,6 +28,7 @@ final class SquirrelInputController: IMKInputController {
   private var chordTimer: Timer?
   private var chordDuration: TimeInterval = 0
   private var currentApp: String = ""
+  private var lastObservedAsciiMode: Bool?
 
   // swiftlint:disable:next cyclomatic_complexity
   override func handle(_ event: NSEvent!, client sender: Any!) -> Bool {
@@ -49,10 +50,7 @@ final class SquirrelInputController: IMKInputController {
     }
 
     self.client ?= sender as? IMKTextInput
-    if let app = client?.bundleIdentifier(), currentApp != app {
-      currentApp = app
-      updateAppOptions()
-    }
+    syncCurrentAppIfNeeded()
 
     switch event.type {
     case .flagsChanged:
@@ -169,6 +167,11 @@ final class SquirrelInputController: IMKInputController {
 
   override func activateServer(_ sender: Any!) {
     self.client ?= sender as? IMKTextInput
+    if let app = client?.bundleIdentifier(), currentApp != app {
+      syncCurrentAppIfNeeded()
+    } else {
+      refreshCurrentAppRule()
+    }
     // print("[DEBUG] activateServer:")
     var keyboardLayout = NSApp.squirrelAppDelegate.config?.getString("keyboard_layout") ?? ""
     if keyboardLayout == "last" || keyboardLayout == "" {
@@ -244,6 +247,14 @@ final class SquirrelInputController: IMKInputController {
     menu.addItem(deploy)
     menu.addItem(sync)
     menu.addItem(RimeFlowSyncMenuController.shared.buildSyncMenuItem())
+    if !SquirrelApp.isUpstreamIdentity {
+      let appRules = NSMenuItem(title: "按应用输入规则…", action: #selector(openAppRules), keyEquivalent: "")
+      appRules.target = self
+      menu.addItem(appRules)
+      let themeManager = NSMenuItem(title: "外观与皮肤…", action: #selector(openThemeManager), keyEquivalent: "")
+      themeManager.target = self
+      menu.addItem(themeManager)
+    }
     menu.addItem(logDir)
     menu.addItem(setting)
     menu.addItem(wiki)
@@ -268,6 +279,14 @@ final class SquirrelInputController: IMKInputController {
 
   @objc func openRimeFolder() {
     NSApp.squirrelAppDelegate.openRimeFolder()
+  }
+
+  @objc func openAppRules() {
+    RimeFlowAppRulesWindowController.shared.present(suggestedBundleIdentifier: client?.bundleIdentifier())
+  }
+
+  @objc func openThemeManager() {
+    RimeFlowThemeWindowController.shared.present()
   }
 
   @objc func checkForUpdates() {
@@ -343,16 +362,18 @@ private extension SquirrelInputController {
     }()
     print("createSession: \(app)")
     currentApp = app
+    resetRimeFlowAppRuleTracking()
     session = rimeAPI.create_session()
     schemaId = ""
 
     if session != 0 {
       updateAppOptions()
+      applyRimeFlowAppRuleIfNeeded()
     }
   }
 
   func updateAppOptions() {
-    if currentApp == "" {
+    if session == 0 || currentApp == "" {
       return
     }
     if let appOptions = NSApp.squirrelAppDelegate.config?.getAppOptions(currentApp) {
@@ -363,12 +384,73 @@ private extension SquirrelInputController {
     }
   }
 
+  private func resetRimeFlowAppRuleTracking() {
+    lastObservedAsciiMode = nil
+  }
+
+  private func syncCurrentAppIfNeeded() {
+    guard let app = client?.bundleIdentifier(), currentApp != app else {
+      return
+    }
+    currentApp = app
+    resetRimeFlowAppRuleTracking()
+    updateAppOptions()
+    applyRimeFlowAppRuleIfNeeded()
+  }
+
+  private func refreshCurrentAppRule() {
+    guard !SquirrelApp.isUpstreamIdentity else {
+      return
+    }
+    resetRimeFlowAppRuleTracking()
+    applyRimeFlowAppRuleIfNeeded()
+  }
+
+  private var rimeFlowRuleAppID: String? {
+    guard !SquirrelApp.isUpstreamIdentity,
+          !currentApp.isEmpty,
+          !currentApp.hasPrefix("UnknownApp"),
+          currentApp != Bundle.main.bundleIdentifier else {
+      return nil
+    }
+    return currentApp
+  }
+
+  private func applyRimeFlowAppRuleIfNeeded() {
+    guard session != 0,
+          let appID = rimeFlowRuleAppID else {
+      return
+    }
+    if let mode = RimeFlowAppRulesStore.shared.effectiveMode(for: appID) {
+      let target = mode.asciiMode
+      rimeAPI.set_option(session, "ascii_mode", target)
+      lastObservedAsciiMode = target
+    } else {
+      lastObservedAsciiMode = rimeAPI.get_option(session, "ascii_mode")
+    }
+  }
+
+  private func noteProgrammaticAsciiMode(_ asciiMode: Bool) {
+    lastObservedAsciiMode = asciiMode
+  }
+
+  private func observeRimeFlowAsciiMode(_ asciiMode: Bool) {
+    guard let appID = rimeFlowRuleAppID else {
+      return
+    }
+    if let lastObservedAsciiMode, lastObservedAsciiMode != asciiMode {
+      RimeFlowAppRulesStore.shared.recordManualMode(asciiMode: asciiMode, for: appID)
+    }
+    lastObservedAsciiMode = asciiMode
+  }
+
   func destroySession() {
     // print("[DEBUG] destroySession:")
     if session != 0 {
       _ = rimeAPI.destroy_session(session)
       session = 0
     }
+    resetRimeFlowAppRuleTracking()
     clearChord()
   }
 
@@ -395,6 +477,7 @@ private extension SquirrelInputController {
       let isVimBackInCommandMode = rimeKeycode == XK_Escape || ((rimeModifiers & kControlMask.rawValue != 0) && (rimeKeycode == XK_c || rimeKeycode == XK_C || rimeKeycode == XK_bracketleft))
       if isVimBackInCommandMode && rimeAPI.get_option(session, "vim_mode") &&
           !rimeAPI.get_option(session, "ascii_mode") {
+        noteProgrammaticAsciiMode(true)
         rimeAPI.set_option(session, "ascii_mode", true)
         // print("[DEBUG] turned Chinese mode off in vim-like editor's command mode")
       }
@@ -445,6 +528,9 @@ private extension SquirrelInputController {
           // if not inline, embed soft cursor in preedit string
           rimeAPI.set_option(session, "soft_cursor", !inlinePreedit)
         }
+      }
+      if !SquirrelApp.isUpstreamIdentity {
+        observeRimeFlowAsciiMode(status.is_ascii_mode)
       }
       _ = rimeAPI.free_status(&status)
     }

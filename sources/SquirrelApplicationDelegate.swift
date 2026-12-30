@@ -8,6 +8,7 @@
 import UserNotifications
 import Sparkle
 import AppKit
+import CryptoKit
 
 final class SquirrelApplicationDelegate: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegate, UNUserNotificationCenterDelegate {
   static let rimeWikiURL = URL(string: "https://github.com/rime/home/wiki")!
@@ -18,6 +19,8 @@ final class SquirrelApplicationDelegate: NSObject, NSApplicationDelegate, SPUSta
   var config: SquirrelConfig?
   var panel: SquirrelPanel?
   var enableNotifications = false
+  private var forceFullCheckOnNextMaintenance = false
+  private var lastDeployedFingerprints: [String: String] = [:]
   let updateController: SPUStandardUpdaterController? = if SquirrelApp.supportsSelfUpdates {
     SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
   } else {
@@ -58,6 +61,9 @@ final class SquirrelApplicationDelegate: NSObject, NSApplicationDelegate, SPUSta
 
   func applicationWillFinishLaunching(_ notification: Notification) {
     panel = SquirrelPanel(position: .zero)
+    if !SquirrelApp.isUpstreamIdentity {
+      RimeFlowThemeRuntime.shared.applyApplicationAppearance()
+    }
     addObservers()
   }
 
@@ -70,10 +76,106 @@ final class SquirrelApplicationDelegate: NSObject, NSApplicationDelegate, SPUSta
 
   func deploy() {
     print("Start maintenance...")
+    if !SquirrelApp.isUpstreamIdentity {
+      _ = RimeFlowThemeRuntime.shared.sanitizeManagedConfiguration()
+    }
+    lastDeployedFingerprints.removeAll()
     self.shutdownRime()
     self.startRime(fullCheck: true)
     self.loadSettings()
     RimeFlowSyncManager.shared.refreshAfterDeploy()
+  }
+
+  func reloadThemeConfiguration(
+    reloadDefault: Bool = true,
+    reloadSquirrel: Bool = true
+  ) -> Bool {
+    if !SquirrelApp.isUpstreamIdentity {
+      _ = RimeFlowThemeRuntime.shared.sanitizeManagedConfiguration()
+    }
+    var pageOK = true
+    var squirrelOK = true
+    var didDeploySquirrel = false
+    if reloadDefault {
+      pageOK = deployConfigIfContentChanged("default.yaml", customFileName: "default.custom.yaml")
+    }
+    if reloadSquirrel {
+      config?.close()
+      config = nil
+      didDeploySquirrel = true
+      squirrelOK = deployConfigIfContentChanged("squirrel.yaml", customFileName: "squirrel.custom.yaml")
+    }
+    if didDeploySquirrel {
+      loadSettings()
+    } else if !SquirrelApp.isUpstreamIdentity {
+      RimeFlowThemeRuntime.shared.applyApplicationAppearance()
+    }
+    return pageOK && squirrelOK
+  }
+
+  private func deployConfigIfContentChanged(
+    _ fileName: String,
+    customFileName: String
+  ) -> Bool {
+    let builtURL = SquirrelApp.userDir
+      .appendingPathComponent("build", isDirectory: true)
+      .appendingPathComponent(fileName, isDirectory: false)
+    let fingerprint = configSourceFingerprint(
+      fileName: fileName,
+      customFileName: customFileName
+    )
+    if lastDeployedFingerprints[fileName] == fingerprint,
+       FileManager.default.fileExists(atPath: builtURL.path) {
+      return true
+    }
+    let ok = forceDeployConfigFile(fileName)
+    if ok {
+      lastDeployedFingerprints[fileName] = fingerprint
+    }
+    return ok
+  }
+
+  private func configSourceFingerprint(
+    fileName: String,
+    customFileName: String
+  ) -> String {
+    var hasher = SHA256()
+    let sharedURL = URL(
+      fileURLWithPath: Bundle.main.sharedSupportPath ?? "",
+      isDirectory: true
+    ).appendingPathComponent(fileName, isDirectory: false)
+    let customURL = SquirrelApp.userDir.appendingPathComponent(customFileName, isDirectory: false)
+    for url in [sharedURL, customURL] {
+      hasher.update(data: Data((url.lastPathComponent + "\0").utf8))
+      if let data = try? Data(contentsOf: url) {
+        hasher.update(data: Data("1:".utf8))
+        hasher.update(data: data)
+      } else {
+        hasher.update(data: Data("0:".utf8))
+      }
+    }
+    return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+  }
+
+  private func forceDeployConfigFile(_ fileName: String) -> Bool {
+    // librime ConfigNeedsUpdate compares integer time_t mtimes, so rapid theme
+    // changes within the same second are skipped unless the built YAML is absent.
+    let builtURL = SquirrelApp.userDir
+      .appendingPathComponent("build", isDirectory: true)
+      .appendingPathComponent(fileName, isDirectory: false)
+    let fileManager = FileManager.default
+    let backupData = try? Data(contentsOf: builtURL)
+    if fileManager.fileExists(atPath: builtURL.path) {
+      try? fileManager.removeItem(at: builtURL)
+    }
+    let ok = rimeAPI.deploy_config_file(fileName, "config_version")
+    if !ok || !fileManager.fileExists(atPath: builtURL.path) {
+      if let backupData {
+        try? backupData.write(to: builtURL, options: .atomic)
+      }
+      return false
+    }
+    return true
   }
 
   func syncUserData() {
@@ -134,6 +236,11 @@ final class SquirrelApplicationDelegate: NSObject, NSApplicationDelegate, SPUSta
   func setupRime() {
     createDirIfNotExist(path: SquirrelApp.userDir)
     createDirIfNotExist(path: SquirrelApp.logDir)
+    if !SquirrelApp.isUpstreamIdentity {
+      RimeFlowThemeRuntime.shared.migrateLegacyPreferencesIfNeeded()
+      _ = RimeFlowThemeRuntime.shared.sanitizeManagedConfiguration()
+    }
+    forceFullCheckOnNextMaintenance = shouldForceFullDeploymentForVersionChange()
     // swiftlint:disable identifier_name
     let notification_handler: @convention(c) (UnsafeMutableRawPointer?, RimeSessionId, UnsafePointer<CChar>?, UnsafePointer<CChar>?) -> Void = notificationHandler
     let context_object = Unmanaged.passUnretained(self).toOpaque()
@@ -155,7 +262,9 @@ final class SquirrelApplicationDelegate: NSObject, NSApplicationDelegate, SPUSta
     print("Initializing la rime...")
     rimeAPI.initialize(nil)
     // check for configuration updates
-    if rimeAPI.start_maintenance(fullCheck) {
+    let shouldForceFullCheck = fullCheck || forceFullCheckOnNextMaintenance
+    if rimeAPI.start_maintenance(shouldForceFullCheck) {
+      forceFullCheckOnNextMaintenance = false
       // update squirrel config
       // print("[DEBUG] maintenance suceeds")
       _ = rimeAPI.deploy_config_file("squirrel.yaml", "config_version")
@@ -164,17 +273,44 @@ final class SquirrelApplicationDelegate: NSObject, NSApplicationDelegate, SPUSta
     }
   }
 
+  private func shouldForceFullDeploymentForVersionChange() -> Bool {
+    let installationFile = SquirrelApp.userDir.appendingPathComponent("installation.yaml")
+    guard let text = try? String(contentsOf: installationFile, encoding: .utf8),
+          let runningVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+    else {
+      return false
+    }
+    let installedVersion = RimeFlowVersionPolicy.distributionVersion(in: text)
+    return RimeFlowVersionPolicy.shouldForceFullDeployment(
+      installedVersion: installedVersion,
+      runningVersion: runningVersion
+    )
+  }
+
   func loadSettings() {
-    config = SquirrelConfig()
-    if !config!.openBaseConfig() {
+    // Release the previous handle before reopening so librime drops its weak-cached ConfigData
+    // and reads the freshly deployed build/squirrel.yaml from disk.
+    config?.close()
+    config = nil
+    let loadedConfig = SquirrelConfig()
+    if !loadedConfig.openBaseConfig() {
       return
     }
+    config = loadedConfig
 
     enableNotifications = config!.getString("show_notifications_when") != "never"
-    if let panel = panel, let config = self.config {
-      panel.load(config: config, forDarkMode: false)
-      panel.load(config: config, forDarkMode: true)
+    applyThemePresentation()
+  }
+
+  func applyThemePresentation() {
+    if !SquirrelApp.isUpstreamIdentity {
+      RimeFlowThemeRuntime.shared.applyApplicationAppearance()
     }
+    guard let panel, let config else {
+      return
+    }
+    panel.load(config: config, forDarkMode: false)
+    panel.load(config: config, forDarkMode: true)
   }
 
   func loadSettings(for schemaID: String) {

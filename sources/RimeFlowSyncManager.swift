@@ -91,6 +91,7 @@ final class RimeFlowSyncManager: NSObject {
   private var isStarted = false
   private var isWebSocketConnected = false
   private var lastObservedChangeCount: Int = -1
+  private var suppressedChangeCounts: Set<Int> = []
   private var history: [RimeFlowClipboardHistoryItem] = []
   private var cachedPeers: [RimeFlowPeerDevice] = []
   private var lastError: String?
@@ -217,6 +218,13 @@ final class RimeFlowSyncManager: NSObject {
       let newCount = self.clipboard.writeString(item.text)
       self.lastObservedChangeCount = newCount
     }
+  }
+
+  func copySensitiveLocalString(_ text: String) {
+    let newCount = clipboard.writeString(text)
+    snapshotLock.lock()
+    suppressedChangeCounts.insert(newCount)
+    snapshotLock.unlock()
   }
 
   func pollClipboardOnceForTesting(completion: (() -> Void)? = nil) {
@@ -380,6 +388,7 @@ final class RimeFlowSyncManager: NSObject {
           _ = try? self.refreshPeersLocked(client)
           try self.persistStateLocked(client)
           self.isStarted = true
+          self.lastObservedChangeCount = self.clipboard.currentChangeCount()
           self.startClipboardPollingLocked()
           self.connectWebSocketLocked()
           self.lastError = nil
@@ -416,6 +425,9 @@ final class RimeFlowSyncManager: NSObject {
         let client = try self.requireClientLocked()
         let req = try client.prepareRevokeDevice(targetDeviceID: deviceID)
         let (status, body) = try self.executeHTTPSync(req)
+        if status == 401 || status == 403 {
+          self.recordHTTPStatusIfFatalLocked(status: status, body: body)
+        }
         let epoch = try client.applyRevoke(targetDeviceID: deviceID, status: status, body: body)
         _ = try? self.refreshPeersLocked(client)
         try self.persistStateLocked(client)
@@ -586,12 +598,19 @@ final class RimeFlowSyncManager: NSObject {
   private func handleInboundWSFrameLocked(_ frame: String, on task: URLSessionWebSocketTask) {
     guard let client else { return }
     do {
+      let previousStatus = try? client.status()
       let actions = try client.handleWSFrame(frame, nowUnixMs: Self.nowUnixMs())
-      if let status = try? client.status(), status.phase == "ready" {
+      let currentStatus = try? client.status()
+      let becameReady = previousStatus?.phase != "ready" && currentStatus?.phase == "ready"
+      if let currentStatus, currentStatus.phase == "ready" {
         isWebSocketConnected = true
         lastError = nil
       }
       var shouldPersist = false
+      if let previousStatus, let currentStatus,
+         currentStatus.cursor != previousStatus.cursor || currentStatus.groupEpoch != previousStatus.groupEpoch {
+        shouldPersist = true
+      }
       for action in actions {
         switch action {
         case .sendFrame(let outbound):
@@ -601,7 +620,16 @@ final class RimeFlowSyncManager: NSObject {
             sendWSFrameLocked(pendingFrame, on: task)
           }
         case .refreshPeers:
-          _ = try? refreshPeersLocked(client)
+          let previousFingerprints = Set(cachedPeers.map { "\($0.deviceID):\($0.status):\($0.ed25519PublicKey)" })
+          if let updatedPeers = try? refreshPeersLocked(client) {
+            let updatedFingerprints = Set(updatedPeers.map { "\($0.deviceID):\($0.status):\($0.ed25519PublicKey)" })
+            if updatedFingerprints != previousFingerprints {
+              let cursor = (try? client.status().cursor) ?? 0
+              if let pendingFrame = try? client.wsPendingFrame(after: cursor, limit: 100) {
+                sendWSFrameLocked(pendingFrame, on: task)
+              }
+            }
+          }
           shouldPersist = true
         case .emitClipboard(let incoming):
           handleIncomingClipboardLocked(incoming, client: client)
@@ -628,6 +656,9 @@ final class RimeFlowSyncManager: NSObject {
         try? persistStateLocked(client)
       }
       publishSnapshotLocked()
+      if becameReady {
+        flushOutboxLocked(client)
+      }
     } catch {
       lastError = error.localizedDescription
       publishSnapshotLocked()
@@ -705,28 +736,104 @@ final class RimeFlowSyncManager: NSObject {
     }
     lastObservedChangeCount = currentCount
 
+    snapshotLock.lock()
+    let isSuppressed = suppressedChangeCounts.contains(currentCount)
+    suppressedChangeCounts = suppressedChangeCounts.filter { $0 > currentCount }
+    snapshotLock.unlock()
+    if isSuppressed {
+      return
+    }
+
+    guard let status = try? client.status(),
+          status.deviceID != nil,
+          !status.groupID.isEmpty,
+          !status.fatalAuthError,
+          status.syncClipboard else {
+      return
+    }
+
     guard let text = clipboard.readString(), !text.isEmpty else {
       return
     }
     let sourceApp = clipboard.frontmostBundleIdentifier()
     do {
-      let requests = try client.prepareClipboardSend(
+      let queued = try client.queueClipboardSend(
         text: text,
         nowUnixMs: Self.nowUnixMs(),
         sourceApp: sourceApp
       )
-      for req in requests {
-        let (status, body) = try executeHTTPSync(req)
-        if !(200..<300).contains(status) {
-          recordHTTPStatusIfFatalLocked(status: status, body: body)
-        }
+      guard !queued.isEmpty else {
+        return
       }
+      try? persistStateLocked(client)
+      flushOutboxLocked(client)
     } catch RimeFlowSyncError.coreError("no_active_peers") {
+      return
+    } catch RimeFlowSyncError.coreError("not_configured") {
       return
     } catch {
       lastError = error.localizedDescription
       publishSnapshotLocked()
     }
+  }
+
+  private func flushOutboxLocked(_ client: RimeFlowClientHandle) {
+    guard (try? client.status().fatalAuthError) != true else {
+      return
+    }
+    let items: [RimeFlowOutboxRequest]
+    do {
+      items = try client.prepareOutboxFlush()
+    } catch RimeFlowSyncError.coreError("auth_revoked") {
+      lastError = "认证已失效，请重新配对"
+      closeWebSocketLocked(code: .policyViolation)
+      try? persistStateLocked(client)
+      publishSnapshotLocked()
+      return
+    } catch {
+      return
+    }
+    guard !items.isEmpty else {
+      return
+    }
+    var changedState = false
+    var sentAny = false
+    var encounteredFailure = false
+    for item in items {
+      do {
+        let (status, body) = try executeHTTPSync(item.request)
+        let outcome = try client.applyOutboxResponse(messageID: item.messageID, status: status, body: body)
+        if outcome.removed {
+          changedState = true
+        }
+        if (200..<300).contains(status) {
+          sentAny = true
+        } else if outcome.retryable {
+          encounteredFailure = true
+          lastError = RimeFlowSyncError.httpStatus(Int(status), outcome.error ?? "request_failed").localizedDescription
+          break
+        } else if let errorCode = outcome.error {
+          lastError = RimeFlowSyncError.httpStatus(Int(status), errorCode).localizedDescription
+        }
+      } catch RimeFlowSyncError.coreError("auth_revoked") {
+        lastError = "认证已失效，请重新配对"
+        closeWebSocketLocked(code: .policyViolation)
+        changedState = true
+        encounteredFailure = true
+        break
+      } catch {
+        encounteredFailure = true
+        lastError = error.localizedDescription
+        break
+      }
+    }
+    if changedState {
+      try? persistStateLocked(client)
+    }
+    if sentAny, !encounteredFailure, (try? client.status().fatalAuthError) != true {
+      lastError = nil
+    }
+    publishSnapshotLocked()
   }
 
   private func handleIncomingClipboardLocked(_ incoming: RimeFlowIncomingClipboard, client: RimeFlowClientHandle) {
@@ -755,15 +862,22 @@ final class RimeFlowSyncManager: NSObject {
     }
   }
 
-  private func fetchPendingHTTPLocked(client: RimeFlowClientHandle, limit: UInt32) throws -> [RimeFlowIncomingClipboard] {
+  private func fetchPendingHTTPLocked(client: RimeFlowClientHandle, limit: UInt32, allowRefreshRetry: Bool = true) throws -> [RimeFlowIncomingClipboard] {
     let req = try client.preparePending(limit: limit)
     let (status, body) = try executeHTTPSync(req)
     let batch = try client.processPending(status: status, body: body, nowUnixMs: Self.nowUnixMs())
-    if batch.needsPeerRefresh {
-      _ = try? refreshPeersLocked(client)
-    }
     for item in batch.clipboards {
       handleIncomingClipboardLocked(item, client: client)
+    }
+    if batch.needsPeerRefresh {
+      let previousFingerprints = Set(cachedPeers.map { "\($0.deviceID):\($0.status):\($0.ed25519PublicKey)" })
+      if let updatedPeers = try? refreshPeersLocked(client), allowRefreshRetry {
+        let updatedFingerprints = Set(updatedPeers.map { "\($0.deviceID):\($0.status):\($0.ed25519PublicKey)" })
+        if updatedFingerprints != previousFingerprints {
+          let retried = try fetchPendingHTTPLocked(client: client, limit: limit, allowRefreshRetry: false)
+          return batch.clipboards + retried
+        }
+      }
     }
     if let ackSeq = batch.ackSequence {
       let ackReq = try client.prepareAck(serverSequence: ackSeq)

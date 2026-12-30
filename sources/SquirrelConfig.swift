@@ -16,8 +16,13 @@ final class SquirrelConfig {
   private var baseConfig: SquirrelConfig?
 
   func openBaseConfig() -> Bool {
+    openConfig(named: "squirrel")
+  }
+
+  func openConfig(named name: String) -> Bool {
     close()
-    isOpen = rimeAPI.config_open("squirrel", &config)
+    baseConfig = nil
+    isOpen = rimeAPI.config_open(name, &config)
     return isOpen
   }
 
@@ -50,7 +55,7 @@ final class SquirrelConfig {
         return true
       }
     }
-    return false
+    return baseConfig?.has(section: section) ?? false
   }
 
   func getBool(_ option: String) -> Bool? {

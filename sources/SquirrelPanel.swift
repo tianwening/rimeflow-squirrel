@@ -308,10 +308,16 @@ final class SquirrelPanel: NSPanel {
   func load(config: SquirrelConfig, forDarkMode isDark: Bool) {
     if isDark {
       view.darkTheme = SquirrelTheme()
-      view.darkTheme.load(config: config, dark: true)
+      view.darkTheme.load(
+        config: config,
+        dark: true
+      )
     } else {
       view.lightTheme = SquirrelTheme()
-      view.lightTheme.load(config: config, dark: isDark)
+      view.lightTheme.load(
+        config: config,
+        dark: isDark
+      )
     }
   }
 }
