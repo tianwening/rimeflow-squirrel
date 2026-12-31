@@ -246,8 +246,8 @@ final class SquirrelInputController: IMKInputController {
     let menu = NSMenu()
     menu.addItem(deploy)
     menu.addItem(sync)
-    menu.addItem(RimeFlowSyncMenuController.shared.buildSyncMenuItem())
     if !SquirrelApp.isUpstreamIdentity {
+      menu.addItem(RimeFlowSyncMenuController.shared.buildSyncMenuItem())
       let appRules = NSMenuItem(title: "按应用输入规则…", action: #selector(openAppRules), keyEquivalent: "")
       appRules.target = self
       menu.addItem(appRules)

@@ -83,7 +83,9 @@ final class SquirrelApplicationDelegate: NSObject, NSApplicationDelegate, SPUSta
     self.shutdownRime()
     self.startRime(fullCheck: true)
     self.loadSettings()
-    RimeFlowSyncManager.shared.refreshAfterDeploy()
+    if !SquirrelApp.isUpstreamIdentity {
+      RimeFlowSyncManager.shared.refreshAfterDeploy()
+    }
   }
 
   func reloadThemeConfiguration(
@@ -328,36 +330,6 @@ final class SquirrelApplicationDelegate: NSObject, NSApplicationDelegate, SPUSta
       }
     }
     schema.close()
-  }
-
-  // prevent freezing the system
-  func problematicLaunchDetected() -> Bool {
-    var detected = false
-    let logFile = FileManager.default.temporaryDirectory.appendingPathComponent("squirrel_launch.json", conformingTo: .json)
-    // print("[DEBUG] archive: \(logFile)")
-    do {
-      let archive = try Data(contentsOf: logFile, options: [.uncached])
-      let decoder = JSONDecoder()
-      decoder.dateDecodingStrategy = .millisecondsSince1970
-      let previousLaunch = try decoder.decode(Date.self, from: archive)
-      if previousLaunch.timeIntervalSinceNow >= -2 {
-        detected = true
-      }
-    } catch let error as NSError where error.domain == NSCocoaErrorDomain && error.code == NSFileReadNoSuchFileError {
-
-    } catch {
-      print("Error occurred during processing launch time archive: \(error.localizedDescription)")
-      return detected
-    }
-    do {
-      let encoder = JSONEncoder()
-      encoder.dateEncodingStrategy = .millisecondsSince1970
-      let record = try encoder.encode(Date.now)
-      try record.write(to: logFile)
-    } catch {
-      print("Error occurred during saving launch time to archive: \(error.localizedDescription)")
-    }
-    return detected
   }
 
   // add an awakeFromNib item so that we can set the action method.  Note that

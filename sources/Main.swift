@@ -118,7 +118,7 @@ struct SquirrelApp {
       // opencc will be configured with relative dictionary paths
       FileManager.default.changeCurrentDirectoryPath(main.sharedSupportPath!)
 
-      if NSApp.squirrelAppDelegate.problematicLaunchDetected() {
+      if InputMethodLaunchGuard.detectsRapidRelaunch(isUpstreamIdentity: SquirrelApp.isUpstreamIdentity) {
         print("Problematic launch detected!")
         let args = ["Problematic launch detected! \(SquirrelApp.appName) may be suffering a crash due to improper configuration. Revert previous modifications to see if the problem recurs."]
         let task = Process()
@@ -131,7 +131,9 @@ struct SquirrelApp {
         NSApp.squirrelAppDelegate.setupRime()
         NSApp.squirrelAppDelegate.startRime(fullCheck: false)
         NSApp.squirrelAppDelegate.loadSettings()
-        RimeFlowSyncManager.shared.startIfConfigured()
+        if !SquirrelApp.isUpstreamIdentity {
+          RimeFlowSyncManager.shared.startIfConfigured()
+        }
         print("\(SquirrelApp.appName) reporting!")
       }
 

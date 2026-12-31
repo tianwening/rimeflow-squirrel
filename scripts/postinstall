@@ -27,7 +27,7 @@ run_as_login_user() {
 }
 
 if [ -n "${login_user}" ] && [ "${login_user}" != "root" ]; then
-    run_as_login_user /usr/bin/killall "${app_name}" > /dev/null 2>&1 || true
+    run_as_login_user "${squirrel_executable}" --quit > /dev/null 2>&1 || true
 fi
 
 # Post-install deployment inside the signed application bundle would
@@ -42,9 +42,9 @@ if [ -z "${login_user}" ] || [ "${login_user}" = "root" ]; then
     exit 0
 fi
 
-was_enabled=0
-if run_as_login_user "${squirrel_executable}" --is-input-source-enabled; then
-    was_enabled=1
+select_on_first_use=0
+if [ "${app_name}" = "Squirrel" ] && ! run_as_login_user "${squirrel_executable}" --is-input-source-enabled; then
+    select_on_first_use=1
 fi
 
 enabled=0
@@ -65,7 +65,7 @@ if [ "${enabled}" -ne 1 ]; then
     exit 1
 fi
 
-if [ "${was_enabled}" -eq 0 ]; then
+if [ "${select_on_first_use}" -eq 1 ]; then
     for attempt in 1 2 3 4 5; do
         if run_as_login_user "${squirrel_executable}" --select-input-source; then
             exit 0
