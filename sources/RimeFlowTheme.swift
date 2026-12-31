@@ -1,4 +1,6 @@
 import AppKit
+import CryptoKit
+import Darwin
 import Foundation
 
 enum RimeFlowAppearanceMode: String, Codable, CaseIterable, Equatable {
@@ -117,15 +119,15 @@ struct RimeFlowStylePreferences: Equatable {
   var showPaging = false
   var fontFace = RimeFlowStylePreferences.defaultFontFace
   var fontPoint = 16
-  var labelFontPoint = 11
-  var commentFontPoint = 13
+  var labelFontPoint = 14
+  var commentFontPoint = 16
   var candidateFormat = RimeFlowStylePreferences.defaultCandidateFormat
-  var lineSpacing = 5
+  var lineSpacing = 10
   var preeditSpacing = 8
   var cornerRadius = 13
   var hilitedCornerRadius = 9
-  var borderWidth = 1
-  var borderHeight = 1
+  var borderWidth = 0
+  var borderHeight = 0
   var alphaPercent = 100
   var translucency = false
   var shadowSize = 0
@@ -208,6 +210,8 @@ enum RimeFlowThemeError: LocalizedError {
   case themeDirectoryUnavailable(String)
   case builtInThemeIsReadOnly
   case missingTheme(String)
+  case themeChanged(String)
+  case sharedThemeFile(String)
 
   var errorDescription: String? {
     switch self {
@@ -229,6 +233,10 @@ enum RimeFlowThemeError: LocalizedError {
       return "内置主题为只读，请先复制为我的主题。"
     case .missingTheme(let message):
       return "找不到主题：\(message)"
+    case .themeChanged(let message):
+      return "主题文件已变化，请刷新列表后重试：\(message)"
+    case .sharedThemeFile(let message):
+      return "主题文件归属不唯一，已保留只读：\(message)"
     }
   }
 }
@@ -483,6 +491,286 @@ struct RimeFlowThemeCatalog: Equatable {
   }
 }
 
+struct RimeFlowThemeFileIdentity: Equatable {
+  let device: UInt64
+  let inode: UInt64
+  let mode: UInt32
+  let ownerUserID: UInt32
+  let ownerGroupID: UInt32
+  let size: Int64
+  let modificationSeconds: Int64
+  let modificationNanoseconds: Int64
+  let contentDigest: String
+}
+
+struct RimeFlowThemeDeleteFailure: Equatable {
+  let identifier: String
+  let title: String
+  let reason: String
+}
+
+struct RimeFlowThemeBatchDeleteResult: Equatable {
+  let deleted: [RimeFlowThemeRecord]
+  let failures: [RimeFlowThemeDeleteFailure]
+  let fallbackTheme: RimeFlowThemeRecord?
+  let darkReferenceFollowedCurrent: Bool
+  let configurationUpdated: Bool
+  let configurationError: String?
+  let reloadFailed: Bool
+  let requiresRefresh: Bool
+}
+
+enum RimeFlowThemeBatchDeleteError: LocalizedError {
+  case emptySelection
+  case invalidSelection(String)
+  case staleSelection(String)
+  case defaultUnavailable
+  case configurationUnavailable(String)
+
+  var errorDescription: String? {
+    switch self {
+    case .emptySelection:
+      return "请选择要删除的自定义皮肤。"
+    case .invalidSelection(let message):
+      return "所选皮肤不可删除：\(message)"
+    case .staleSelection(let message):
+      return "皮肤列表已发生变化，请刷新后重新选择：\(message)"
+    case .defaultUnavailable:
+      return "内置默认皮肤不可用，无法安全回退，未删除任何皮肤。"
+    case .configurationUnavailable(let message):
+      return "无法安全更新外观配置，未删除任何皮肤：\(message)"
+    }
+  }
+}
+
+final class RimeFlowThemeBatchDeletionCoordinator {
+  typealias DeleteHandler = (RimeFlowThemeRecord, RimeFlowThemeFileIdentity) throws -> Void
+  typealias ReconcileHandler = ([RimeFlowThemeRecord], RimeFlowThemeRecord?, String?) throws -> Void
+
+  private let store: RimeFlowThemeStore
+  private let deleteHandler: DeleteHandler?
+  private let reconcileHandler: ReconcileHandler?
+
+  init(
+    store: RimeFlowThemeStore,
+    deleteHandler: DeleteHandler? = nil,
+    reconcileHandler: ReconcileHandler? = nil
+  ) {
+    self.store = store
+    self.deleteHandler = deleteHandler
+    self.reconcileHandler = reconcileHandler
+  }
+
+  func execute(
+    targets: [(theme: RimeFlowThemeRecord, identity: RimeFlowThemeFileIdentity)],
+    appliedThemeID: String?,
+    appliedLightSchemeID: String?,
+    appliedDarkSchemeID: String?,
+    defaultThemeID: String?,
+    reload: () -> Bool
+  ) throws -> RimeFlowThemeBatchDeleteResult {
+    guard !targets.isEmpty else {
+      throw RimeFlowThemeBatchDeleteError.emptySelection
+    }
+    let requestedIDs = targets.map(\.theme.identifier)
+    guard Set(requestedIDs).count == requestedIDs.count else {
+      throw RimeFlowThemeBatchDeleteError.invalidSelection("选择中包含重复项")
+    }
+
+    let latestCatalog = store.loadCatalog()
+    let byID = Dictionary(uniqueKeysWithValues: latestCatalog.themes.map {
+      ($0.identifier, $0)
+    })
+    var verified: [(theme: RimeFlowThemeRecord, identity: RimeFlowThemeFileIdentity)] = []
+    for target in targets {
+      guard let current = byID[target.theme.identifier] else {
+        throw RimeFlowThemeBatchDeleteError.staleSelection(target.theme.title)
+      }
+      guard current.isUserTheme else {
+        throw RimeFlowThemeBatchDeleteError.invalidSelection(
+          "内置皮肤受保护：\(current.title)"
+        )
+      }
+      let sameFileRecords = latestCatalog.userThemes.filter {
+        $0.fileURL?.standardizedFileURL == current.fileURL?.standardizedFileURL
+      }
+      guard sameFileRecords.count == 1 else {
+        throw RimeFlowThemeBatchDeleteError.invalidSelection(
+          "\(current.title) 的文件由多个方案共用"
+        )
+      }
+      let currentIdentity: RimeFlowThemeFileIdentity
+      do {
+        currentIdentity = try store.captureUserThemeIdentity(current)
+      } catch {
+        throw RimeFlowThemeBatchDeleteError.staleSelection(
+          "\(current.title)：\(error.localizedDescription)"
+        )
+      }
+      guard currentIdentity == target.identity else {
+        throw RimeFlowThemeBatchDeleteError.staleSelection(
+          "\(current.title) 的文件内容、身份或权限已变化"
+        )
+      }
+      verified.append((current, currentIdentity))
+    }
+
+    let appliedLight = appliedLightSchemeID ?? ""
+    let appliedDark = appliedDarkSchemeID ?? ""
+    let deletesAppliedLight = verified.contains {
+      $0.theme.lightSchemeID == appliedLight
+    } || (appliedThemeID != nil &&
+      requestedIDs.contains(appliedThemeID!))
+    let fallback: RimeFlowThemeRecord?
+    if deletesAppliedLight {
+      fallback = latestCatalog.themes.first(where: {
+        $0.identifier == defaultThemeID && $0.isBuiltIn
+      }) ?? store.openBuiltInDefault(in: latestCatalog)
+      guard fallback != nil else {
+        throw RimeFlowThemeBatchDeleteError.defaultUnavailable
+      }
+    } else {
+      fallback = nil
+    }
+
+    do {
+      try store.validateManagedConfigurationWritable()
+    } catch {
+      throw RimeFlowThemeBatchDeleteError.configurationUnavailable(
+        error.localizedDescription
+      )
+    }
+
+    var deleted: [RimeFlowThemeRecord] = []
+    var failures: [RimeFlowThemeDeleteFailure] = []
+    var requiresRefresh = false
+    for (index, item) in verified.enumerated() {
+      do {
+        if let deleteHandler {
+          try deleteHandler(item.theme, item.identity)
+        } else {
+          try store.deleteUserTheme(
+            item.theme,
+            matching: item.identity
+          )
+        }
+        deleted.append(item.theme)
+      } catch {
+        failures.append(RimeFlowThemeDeleteFailure(
+          identifier: item.theme.identifier,
+          title: item.theme.title,
+          reason: error.localizedDescription
+        ))
+        if case RimeFlowThemeError.themeChanged(_) = error {
+          requiresRefresh = true
+          for remaining in verified[(index + 1)...] {
+            failures.append(RimeFlowThemeDeleteFailure(
+              identifier: remaining.theme.identifier,
+              title: remaining.theme.title,
+              reason: "前一个文件发生变化，已停止操作，请刷新后重试。"
+            ))
+          }
+          break
+        }
+        if case RimeFlowThemeError.unsafeThemePath(_) = error {
+          requiresRefresh = true
+        }
+      }
+    }
+
+    guard !deleted.isEmpty else {
+      return RimeFlowThemeBatchDeleteResult(
+        deleted: [],
+        failures: failures,
+        fallbackTheme: nil,
+        darkReferenceFollowedCurrent: false,
+        configurationUpdated: false,
+        configurationError: nil,
+        reloadFailed: false,
+        requiresRefresh: requiresRefresh
+      )
+    }
+
+    let catalogAfterDelete = store.loadCatalog()
+    let deletedIDs = Set(deleted.map(\.identifier))
+    let deletedDarkReferences = deleted.contains {
+      $0.darkSchemeID == appliedDark
+    }
+    let appliedThemeDeleted = deletedIDs.contains(appliedThemeID ?? "")
+      || deleted.contains { $0.lightSchemeID == appliedLight }
+
+    var resolvedFallback: RimeFlowThemeRecord?
+    if appliedThemeDeleted {
+      guard let latestFallback = catalogAfterDelete.themes.first(where: {
+        $0.identifier == fallback?.identifier && $0.isBuiltIn
+      }) ?? store.openBuiltInDefault(in: catalogAfterDelete) else {
+        return RimeFlowThemeBatchDeleteResult(
+          deleted: deleted,
+          failures: failures,
+          fallbackTheme: nil,
+          darkReferenceFollowedCurrent: false,
+          configurationUpdated: false,
+          configurationError: "内置默认皮肤不可用，文件已删除，但配置尚未更新。请恢复内置资源后重新打开设置并再次应用默认皮肤。",
+          reloadFailed: false,
+          requiresRefresh: true
+        )
+      }
+      resolvedFallback = latestFallback
+    }
+
+    var followedCurrent = false
+    var darkSchemeID: String?
+    if !appliedThemeDeleted && deletedDarkReferences {
+      let currentLightTheme = catalogAfterDelete.themes.first {
+        $0.lightSchemeID == appliedLight
+      }
+      if let currentLightTheme {
+        darkSchemeID = currentLightTheme.darkSchemeID
+      } else if let defaultTheme = store.openBuiltInDefault(in: catalogAfterDelete) {
+        darkSchemeID = defaultTheme.darkSchemeID
+      }
+      followedCurrent = darkSchemeID != nil
+    }
+
+    var configurationUpdated = false
+    var configurationError: String?
+    do {
+      let reconcile: ReconcileHandler
+      if let reconcileHandler {
+        reconcile = reconcileHandler
+      } else {
+        reconcile = { [store] themes, fallbackTheme, darkID in
+          try store.reconcileUserThemes(
+            themes,
+            fallback: fallbackTheme,
+            darkSchemeID: darkID
+          )
+        }
+      }
+      try reconcile(
+        catalogAfterDelete.userThemes,
+        resolvedFallback,
+        darkSchemeID
+      )
+      configurationUpdated = true
+    } catch {
+      configurationError = error.localizedDescription
+    }
+
+    let reloadFailed = configurationError == nil ? !reload() : false
+    return RimeFlowThemeBatchDeleteResult(
+      deleted: deleted,
+      failures: failures,
+      fallbackTheme: resolvedFallback,
+      darkReferenceFollowedCurrent: followedCurrent,
+      configurationUpdated: configurationUpdated,
+      configurationError: configurationError,
+      reloadFailed: reloadFailed,
+      requiresRefresh: requiresRefresh || configurationError != nil || reloadFailed
+    )
+  }
+}
+
 struct RimeFlowBuiltInThemeSpec: Equatable {
   let id: String
   let lightSchemeID: String
@@ -732,6 +1020,43 @@ final class RimeFlowThemeStore {
     return created
   }
 
+  func createTheme(
+    copying source: RimeFlowThemeRecord,
+    edits: RimeFlowThemeEdits
+  ) throws -> RimeFlowThemeRecord {
+    let title = try validatedTitle(edits.title)
+    try edits.light.validate(mode: "light")
+    try edits.dark.validate(mode: "dark")
+    let directory = try preparedThemesDirectory()
+    let targetURL = try uniqueThemeURL(
+      preferredStem: Self.suggestedStem(for: source),
+      in: directory
+    )
+    var light = source.light.values
+    var dark = source.dark.values
+    light["name"] = "\(title) · 浅色"
+    dark["name"] = "\(title) · 深色"
+    for (key, value) in edits.light.keyValues {
+      light[key] = value
+    }
+    for (key, value) in edits.dark.keyValues {
+      dark[key] = value
+    }
+    let content = RimeFlowThemeYAML.renderThemeFile(title: title, light: light, dark: dark)
+    _ = try RimeFlowThemeYAML.parseThemeFile(
+      text: content,
+      fallbackTitle: targetURL.deletingPathExtension().lastPathComponent
+    )
+    try atomicWrite(content, to: targetURL)
+    let catalog = loadCatalog()
+    guard let created = catalog.themes.first(where: {
+      $0.fileURL?.standardizedFileURL == targetURL.standardizedFileURL
+    }) else {
+      throw RimeFlowThemeError.invalidThemeFile(targetURL.lastPathComponent)
+    }
+    return created
+  }
+
   func saveUserTheme(
     _ theme: RimeFlowThemeRecord,
     edits: RimeFlowThemeEdits
@@ -769,7 +1094,159 @@ final class RimeFlowThemeStore {
       throw RimeFlowThemeError.builtInThemeIsReadOnly
     }
     let fileURL = try validatedThemeFileURL(theme.fileURL)
+    if fileManager.fileExists(atPath: fileURL.path) {
+      let identity = try captureUserThemeIdentity(theme)
+      try deleteUserTheme(theme, matching: identity)
+      return
+    }
     try fileManager.removeItem(at: fileURL)
+  }
+
+  func captureUserThemeIdentity(
+    _ theme: RimeFlowThemeRecord
+  ) throws -> RimeFlowThemeFileIdentity {
+    guard theme.isUserTheme else {
+      throw RimeFlowThemeError.builtInThemeIsReadOnly
+    }
+    let fileURL = try validatedThemeFileURL(theme.fileURL)
+    let directoryFD = try openThemeDirectoryForIdentityCheck()
+    defer { close(directoryFD) }
+    var info = stat()
+    let name = fileURL.lastPathComponent
+    guard fstatat(directoryFD, name, &info, AT_SYMLINK_NOFOLLOW) == 0 else {
+      throw posixThemeError(
+        path: fileURL,
+        fallback: RimeFlowThemeError.missingTheme(theme.title)
+      )
+    }
+    guard (info.st_mode & mode_t(S_IFMT)) == mode_t(S_IFREG) else {
+      throw RimeFlowThemeError.unsafeThemePath("不是普通文件")
+    }
+    let descriptor = openat(
+      directoryFD,
+      name,
+      O_RDONLY | O_NOFOLLOW | O_CLOEXEC
+    )
+    guard descriptor >= 0 else {
+      throw posixThemeError(
+        path: fileURL,
+        fallback: RimeFlowThemeError.unsafeThemePath("无法安全读取文件")
+      )
+    }
+    defer { close(descriptor) }
+    var opened = stat()
+    guard fstat(descriptor, &opened) == 0 else {
+      throw posixThemeError(
+        path: fileURL,
+        fallback: RimeFlowThemeError.unsafeThemePath("无法核对文件身份")
+      )
+    }
+    guard opened.st_dev == info.st_dev, opened.st_ino == info.st_ino else {
+      throw RimeFlowThemeError.themeChanged(fileURL.lastPathComponent)
+    }
+    let digest = try digestFileDescriptor(descriptor, path: fileURL)
+    return RimeFlowThemeFileIdentity(
+      device: UInt64(opened.st_dev),
+      inode: UInt64(opened.st_ino),
+      mode: UInt32(opened.st_mode),
+      ownerUserID: UInt32(opened.st_uid),
+      ownerGroupID: UInt32(opened.st_gid),
+      size: Int64(opened.st_size),
+      modificationSeconds: Int64(opened.st_mtimespec.tv_sec),
+      modificationNanoseconds: Int64(opened.st_mtimespec.tv_nsec),
+      contentDigest: digest
+    )
+  }
+
+  func deleteUserTheme(
+    _ theme: RimeFlowThemeRecord,
+    matching expected: RimeFlowThemeFileIdentity
+  ) throws {
+    guard theme.isUserTheme else {
+      throw RimeFlowThemeError.builtInThemeIsReadOnly
+    }
+    let fileURL = try validatedThemeFileURL(theme.fileURL)
+    let current = try captureUserThemeIdentity(theme)
+    guard current == expected else {
+      throw RimeFlowThemeError.themeChanged(theme.title)
+    }
+
+    let directoryFD = try openThemeDirectoryForIdentityCheck()
+    defer { close(directoryFD) }
+    let originalName = fileURL.lastPathComponent
+    let quarantineName = ".\(originalName).rimeflow-delete-\(UUID().uuidString)"
+    guard renameat(directoryFD, originalName, directoryFD, quarantineName) == 0 else {
+      throw posixThemeError(
+        path: fileURL,
+        fallback: RimeFlowThemeError.unsafeThemePath("无法锁定待删除文件")
+      )
+    }
+    var moved = stat()
+    guard fstatat(directoryFD, quarantineName, &moved, AT_SYMLINK_NOFOLLOW) == 0,
+          (moved.st_mode & mode_t(S_IFMT)) == mode_t(S_IFREG),
+          UInt64(moved.st_dev) == expected.device,
+          UInt64(moved.st_ino) == expected.inode,
+          UInt32(moved.st_mode) == expected.mode,
+          UInt32(moved.st_uid) == expected.ownerUserID,
+          UInt32(moved.st_gid) == expected.ownerGroupID,
+          Int64(moved.st_size) == expected.size else {
+      _ = renameat(directoryFD, quarantineName, directoryFD, originalName)
+      throw RimeFlowThemeError.themeChanged(theme.title)
+    }
+    guard unlinkat(directoryFD, quarantineName, 0) == 0 else {
+      let code = errno
+      _ = renameat(directoryFD, quarantineName, directoryFD, originalName)
+      throw NSError(
+        domain: NSPOSIXErrorDomain,
+        code: Int(code),
+        userInfo: [NSFilePathErrorKey: fileURL.path]
+      )
+    }
+  }
+
+  func validateManagedConfigurationWritable() throws {
+    if isSymbolicLink(squirrelCustomURL) {
+      throw RimeFlowThemeError.unsafeThemePath("外观配置文件不能是符号链接")
+    }
+    let parent = squirrelCustomURL.deletingLastPathComponent()
+    if isSymbolicLink(parent) {
+      throw RimeFlowThemeError.unsafeThemePath("用户配置目录不能是符号链接")
+    }
+    if fileManager.fileExists(atPath: squirrelCustomURL.path) {
+      guard fileManager.isWritableFile(atPath: squirrelCustomURL.path) else {
+        throw RimeFlowThemeError.unsafeThemePath("外观配置文件不可写")
+      }
+    } else {
+      guard fileManager.fileExists(atPath: parent.path),
+            fileManager.isWritableFile(atPath: parent.path) else {
+        throw RimeFlowThemeError.unsafeThemePath("用户配置目录不可写")
+      }
+    }
+  }
+
+  func reconcileUserThemes(
+    _ themes: [RimeFlowThemeRecord],
+    fallback: RimeFlowThemeRecord?,
+    darkSchemeID: String?
+  ) throws {
+    if let fallback, !fallback.isBuiltIn {
+      throw RimeFlowThemeError.builtInThemeIsReadOnly
+    }
+    var scalarUpdates: [(key: String, value: String)] = []
+    if let fallback {
+      scalarUpdates.append(("style/color_scheme", fallback.lightSchemeID))
+      scalarUpdates.append((
+        "style/color_scheme_dark",
+        darkSchemeID ?? fallback.darkSchemeID
+      ))
+    } else if let darkSchemeID {
+      scalarUpdates.append(("style/color_scheme_dark", darkSchemeID))
+    }
+    try updatePatchFile(
+      at: squirrelCustomURL,
+      scalarUpdates: scalarUpdates,
+      managedEntries: userThemeEntries(themes)
+    )
   }
 
   func selectTheme(_ theme: RimeFlowThemeRecord, in catalog: RimeFlowThemeCatalog) throws {
@@ -1022,6 +1499,68 @@ final class RimeFlowThemeStore {
 
   private func isSymbolicLink(_ url: URL) -> Bool {
     (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true
+  }
+
+  private func openThemeDirectoryForIdentityCheck() throws -> Int32 {
+    let directory = try preparedThemesDirectory()
+    let descriptor = open(
+      directory.path,
+      O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC
+    )
+    guard descriptor >= 0 else {
+      throw posixThemeError(
+        path: directory,
+        fallback: RimeFlowThemeError.unsafeThemePath("主题目录不可安全访问")
+      )
+    }
+    return descriptor
+  }
+
+  private func digestFileDescriptor(
+    _ descriptor: Int32,
+    path: URL
+  ) throws -> String {
+    var hasher = SHA256()
+    var buffer = [UInt8](repeating: 0, count: 64 * 1024)
+    while true {
+      let count = buffer.withUnsafeMutableBytes { rawBuffer -> Int in
+        guard let base = rawBuffer.baseAddress else {
+          return 0
+        }
+        return Darwin.read(descriptor, base, rawBuffer.count)
+      }
+      if count < 0 {
+        if errno == EINTR {
+          continue
+        }
+        throw posixThemeError(
+          path: path,
+          fallback: RimeFlowThemeError.unsafeThemePath("无法读取主题文件")
+        )
+      }
+      if count == 0 {
+        break
+      }
+      hasher.update(data: Data(buffer[0..<count]))
+    }
+    return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+  }
+
+  private func posixThemeError(
+    path: URL,
+    fallback: RimeFlowThemeError
+  ) -> Error {
+    let code = errno
+    if code == ENOENT {
+      return RimeFlowThemeError.missingTheme(path.lastPathComponent)
+    }
+    if code == ELOOP {
+      return RimeFlowThemeError.unsafeThemePath("不允许符号链接")
+    }
+    if code == EACCES || code == EPERM {
+      return RimeFlowThemeError.unsafeThemePath("没有访问权限")
+    }
+    return fallback
   }
 
   private func atomicWrite(_ text: String, to url: URL) throws {

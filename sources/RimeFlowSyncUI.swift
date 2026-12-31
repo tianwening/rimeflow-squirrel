@@ -7,6 +7,14 @@ final class RimeFlowSyncMenuController: NSObject {
 
   private var pairingWindowController: RimeFlowPairingWindowController?
 
+  func presentAddDeviceWindow() {
+    openAddDeviceWindow()
+  }
+
+  func presentJoinWithURIDialog() {
+    openJoinWithURIDialog()
+  }
+
   func buildSyncMenuItem() -> NSMenuItem {
     let snapshot = RimeFlowSyncManager.shared.snapshot()
     let submenu = NSMenu(title: "RimeFlow 同步")

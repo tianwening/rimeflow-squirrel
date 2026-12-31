@@ -106,25 +106,37 @@ final class RimeFlowAppRulesStore {
     return state.overrides[appID] ?? state.rules[appID] ?? state.defaultMode.inputMode
   }
 
-  func recordManualMode(asciiMode: Bool, for appID: String) {
+  @discardableResult
+  func recordManualMode(asciiMode: Bool, for appID: String) -> Bool {
     guard state.enabled, !appID.isEmpty, appID != Bundle.main.bundleIdentifier else {
-      return
+      return false
     }
     let mode: RimeFlowAppInputMode = asciiMode ? .english : .chinese
     guard state.overrides[appID] != mode else {
-      return
+      return true
     }
+    let previous = state
     state.overrides[appID] = mode
     if state.displayNames[appID] == nil {
       state.displayNames[appID] = Self.applicationDisplayName(appID) ?? appID
     }
-    persist()
+    if persist() {
+      return true
+    }
+    state = previous
+    return false
   }
 
-  func setRule(_ mode: RimeFlowAppInputMode?, for appID: String, displayName: String? = nil) {
+  @discardableResult
+  func setRule(
+    _ mode: RimeFlowAppInputMode?,
+    for appID: String,
+    displayName: String? = nil
+  ) -> Bool {
     guard !appID.isEmpty else {
-      return
+      return false
     }
+    let previous = state
     if let mode {
       state.rules[appID] = mode
     } else {
@@ -135,38 +147,66 @@ final class RimeFlowAppRulesStore {
       state.displayNames[appID] = displayName
     }
     removeDisplayNameIfUnused(appID)
-    persist()
-  }
-
-  func clearOverride(for appID: String) {
-    guard state.overrides.removeValue(forKey: appID) != nil else {
-      return
+    if persist() {
+      return true
     }
-    removeDisplayNameIfUnused(appID)
-    persist()
+    state = previous
+    return false
   }
 
-  func removeAppRule(for appID: String) {
+  @discardableResult
+  func clearOverride(for appID: String) -> Bool {
+    guard state.overrides.removeValue(forKey: appID) != nil else {
+      return true
+    }
+    let previous = state
+    removeDisplayNameIfUnused(appID)
+    if persist() {
+      return true
+    }
+    state = previous
+    return false
+  }
+
+  @discardableResult
+  func removeAppRule(for appID: String) -> Bool {
+    let previous = state
     state.rules.removeValue(forKey: appID)
     state.overrides.removeValue(forKey: appID)
     state.displayNames.removeValue(forKey: appID)
-    persist()
+    if persist() {
+      return true
+    }
+    state = previous
+    return false
   }
 
-  func setEnabled(_ enabled: Bool) {
+  @discardableResult
+  func setEnabled(_ enabled: Bool) -> Bool {
     guard state.enabled != enabled else {
-      return
+      return true
     }
+    let previous = state
     state.enabled = enabled
-    persist()
+    if persist() {
+      return true
+    }
+    state = previous
+    return false
   }
 
-  func setDefaultMode(_ mode: RimeFlowAppDefaultMode) {
+  @discardableResult
+  func setDefaultMode(_ mode: RimeFlowAppDefaultMode) -> Bool {
     guard state.defaultMode != mode else {
-      return
+      return true
     }
+    let previous = state
     state.defaultMode = mode
-    persist()
+    if persist() {
+      return true
+    }
+    state = previous
+    return false
   }
 
   func entries() -> [RimeFlowAppRuleEntry] {
@@ -218,10 +258,18 @@ final class RimeFlowAppRulesStore {
     }
   }
 
-  private func persist() {
-    if let data = try? JSONEncoder().encode(state) {
-      defaults.set(data, forKey: Self.defaultsKey)
+  private func persist() -> Bool {
+    let previous = state
+    guard let data = try? JSONEncoder().encode(state) else {
+      state = previous
+      return false
+    }
+    defaults.set(data, forKey: Self.defaultsKey)
+    guard defaults.data(forKey: Self.defaultsKey) == data else {
+      state = previous
+      return false
     }
     NotificationCenter.default.post(name: Self.didChangeNotification, object: self)
+    return true
   }
 }

@@ -61,6 +61,14 @@ final class SquirrelView: NSView {
     textView.textLayoutManager?.delegate = squirrelLayoutDelegate
     super.init(frame: frameRect)
     textContainer.lineFragmentPadding = 0
+    // The panel sizes itself from contentRect and resizes the window frame.
+    // Let SquirrelPanel drive the text container size so frame updates never
+    // reflow the text one frame after the window has already been drawn.
+    textContainer.widthTracksTextView = false
+    textContainer.heightTracksTextView = false
+    textView.isVerticallyResizable = false
+    textView.isHorizontallyResizable = false
+    textView.autoresizingMask = []
     self.wantsLayer = true
     self.layer?.masksToBounds = true
   }
@@ -146,10 +154,10 @@ final class SquirrelView: NSView {
     if preeditRange.length > 0, let preeditTextRange = convert(range: preeditRange) {
       preeditRect = contentRect(range: preeditTextRange)
       preeditRect.size.width = backgroundRect.size.width
-      preeditRect.size.height += theme.edgeInset.height + theme.preeditLinespace / 2 + theme.hilitedCornerRadius / 2
+      preeditRect.size.height += theme.topInsetHeight + theme.preeditGap / 2
       preeditRect.origin = backgroundRect.origin
       if candidateRanges.count == 0 {
-        preeditRect.size.height += theme.edgeInset.height - theme.preeditLinespace / 2 - theme.hilitedCornerRadius / 2
+        preeditRect.size.height += theme.edgeInset.height - theme.preeditGap / 2
       }
       containingRect.size.height -= preeditRect.size.height
       containingRect.origin.y += preeditRect.size.height
@@ -187,11 +195,11 @@ final class SquirrelView: NSView {
       var innerBox = preeditRect
       innerBox.size.width -= (theme.edgeInset.width + 1) * 2
       innerBox.origin.x += theme.edgeInset.width + 1
-      innerBox.origin.y += theme.edgeInset.height + 1
+      innerBox.origin.y += theme.topInsetHeight + 1
       if candidateRanges.count == 0 {
-        innerBox.size.height -= (theme.edgeInset.height + 1) * 2
+        innerBox.size.height -= theme.topInsetHeight + theme.edgeInset.height + 2
       } else {
-        innerBox.size.height -= theme.edgeInset.height + theme.preeditLinespace / 2 + theme.hilitedCornerRadius / 2 + 2
+        innerBox.size.height -= theme.topInsetHeight + theme.preeditGap / 2 + 2
       }
       var outerBox = preeditRect
       outerBox.size.height -= max(0, theme.hilitedCornerRadius + theme.borderLineWidth)
@@ -425,7 +433,7 @@ private extension SquirrelView {
     textLayoutManager.enumerateTextSegments(in: range, type: .selection, options: [.rangeNotRequired]) { _, rect, _, _ in
       var newRect = rect
       newRect.origin.x += edgeInset.width
-      newRect.origin.y += edgeInset.height
+      newRect.origin.y += currentTheme.topInsetHeight
       newRect.size.height += currentTheme.linespace
       newRect.origin.y -= currentTheme.linespace / 2
       lineRects.append(newRect)
@@ -649,20 +657,28 @@ private extension SquirrelView {
     innerBox.size.height += 2 * extraExpansion
     innerBox.origin.y -= extraExpansion
     if preeditRange.length == 0 {
-      innerBox.origin.y += theme.edgeInset.height + 1
-      innerBox.size.height -= (theme.edgeInset.height + 1) * 2
+      innerBox.origin.y += theme.topInsetHeight + 1
+      innerBox.size.height -= theme.topInsetHeight + theme.edgeInset.height + 2
     } else {
-      innerBox.origin.y += preeditRect.size.height + theme.preeditLinespace / 2 + theme.hilitedCornerRadius / 2 + 1
-      innerBox.size.height -= theme.edgeInset.height + preeditRect.size.height + theme.preeditLinespace / 2 + theme.hilitedCornerRadius / 2 + 2
+      innerBox.origin.y += preeditRect.size.height + theme.preeditGap / 2 + 1
+      innerBox.size.height -= theme.edgeInset.height + preeditRect.size.height + theme.preeditGap / 2 + 2
     }
     innerBox.size.height -= theme.linespace
     innerBox.origin.y += halfLinespace
 
+    let highlightInset = max(0, theme.hilitedCornerRadius + theme.borderLineWidth)
+    let candidateTop: CGFloat
+    if preeditRange.length == 0 {
+      candidateTop = highlightInset / 2
+    } else {
+      let preeditBottom = preeditRect.size.height - theme.preeditGap / 2
+      candidateTop = max(preeditBottom + 1, preeditRect.size.height + theme.preeditGap / 2 - theme.linespace / 2)
+    }
     var outerBox = backgroundRect
-    outerBox.size.height -= preeditRect.size.height + max(0, theme.hilitedCornerRadius + theme.borderLineWidth) - 2 * extraExpansion
-    outerBox.size.width -= max(0, theme.hilitedCornerRadius + theme.borderLineWidth)  - 2 * extraExpansion
-    outerBox.origin.x += max(0.0, theme.hilitedCornerRadius + theme.borderLineWidth) / 2.0 - extraExpansion
-    outerBox.origin.y += preeditRect.size.height + max(0, theme.hilitedCornerRadius + theme.borderLineWidth) / 2 - extraExpansion
+    outerBox.size.height = backgroundRect.size.height - candidateTop - highlightInset / 2 + 2 * extraExpansion
+    outerBox.size.width -= highlightInset - 2 * extraExpansion
+    outerBox.origin.x += highlightInset / 2 - extraExpansion
+    outerBox.origin.y += candidateTop - extraExpansion
 
     let effectiveRadius = max(0, theme.hilitedCornerRadius + 2 * extraExpansion / theme.hilitedCornerRadius * max(0, theme.cornerRadius - theme.hilitedCornerRadius))
 
@@ -685,12 +701,36 @@ private extension SquirrelView {
           resultingPath?.addPath(highlightedPath2)
         }
       }
+    } else if !theme.vertical, let highlightedTextRange = convert(range: highlightedRange) {
+      let textRect = self.contentRect(range: highlightedTextRange)
+      if !nearEmpty(textRect) {
+        let verticalPadding = max(0, (theme.linespace - 2) / 2)
+        let topPadding = preeditRange.length > 0
+          ? min(verticalPadding, max(0, theme.preeditGap - 1))
+          : verticalPadding
+        let sideInset: CGFloat = 4
+        let capsuleRect = NSRect(
+          x: backgroundRect.minX + sideInset - extraExpansion,
+          y: textRect.minY + theme.topInsetHeight - topPadding - extraExpansion,
+          width: max(0, backgroundRect.width - sideInset * 2 + extraExpansion * 2),
+          height: textRect.height + topPadding + verticalPadding + extraExpansion * 2
+        )
+        let capsuleRadius = min(theme.hilitedCornerRadius, capsuleRect.height / 2)
+        resultingPath = drawSmoothLines(
+          rectVertex(of: capsuleRect),
+          straightCorner: Set(),
+          alpha: capsuleRadius * 0.3,
+          beta: capsuleRadius * 1.4
+        )?.mutableCopy()
+      } else {
+        resultingPath = nil
+      }
     } else if let highlightedTextRange = convert(range: highlightedRange) {
       var highlightedRect = self.contentRect(range: highlightedTextRange)
       if !nearEmpty(highlightedRect) {
         highlightedRect.size.width = backgroundRect.size.width
         highlightedRect.size.height += theme.linespace
-        highlightedRect.origin = NSPoint(x: backgroundRect.origin.x, y: highlightedRect.origin.y + theme.edgeInset.height - halfLinespace)
+        highlightedRect.origin = NSPoint(x: backgroundRect.origin.x, y: highlightedRect.origin.y + theme.topInsetHeight - halfLinespace)
         if highlightedRange.upperBound == (textView.string as NSString).length {
           highlightedRect.size.height += theme.edgeInset.height - halfLinespace
         }
@@ -737,7 +777,7 @@ private extension SquirrelView {
     guard theme.showPaging && (canPageUp || canPageDown) else { return (layer, nil, nil) }
     guard let firstCandidate = candidateRanges.first, let range = convert(range: firstCandidate) else { return (layer, nil, nil) }
     var height = contentRect(range: range).height
-    let preeditHeight = max(0, preeditRect.height + theme.preeditLinespace / 2 + theme.hilitedCornerRadius / 2 - theme.edgeInset.height) + theme.edgeInset.height - theme.linespace / 2
+    let preeditHeight = max(0, preeditRect.height + theme.preeditGap / 2 - theme.edgeInset.height) + theme.edgeInset.height - theme.linespace / 2
     height += theme.linespace
     let radius = min(0.5 * theme.pagingOffset, 2 * height / 9)
     let effectiveRadius = min(theme.cornerRadius, 0.6 * radius)

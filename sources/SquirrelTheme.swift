@@ -148,7 +148,7 @@ final class SquirrelTheme {
   private(set) lazy var firstParagraphStyle: NSParagraphStyle = {
     let style = NSParagraphStyle.default.mutableCopy() as! NSMutableParagraphStyle
     style.paragraphSpacing = linespace / 2
-    style.paragraphSpacingBefore = preeditLinespace / 2 + hilitedCornerRadius / 2
+    style.paragraphSpacingBefore = preeditGap
     return style as NSParagraphStyle
   }()
   private(set) lazy var paragraphStyle: NSParagraphStyle = {
@@ -159,15 +159,28 @@ final class SquirrelTheme {
   }()
   private(set) lazy var preeditParagraphStyle: NSParagraphStyle = {
     let style = NSMutableParagraphStyle.default.mutableCopy() as! NSMutableParagraphStyle
-    style.paragraphSpacing = preeditLinespace / 2 + hilitedCornerRadius / 2
+    style.paragraphSpacing = 0
     style.lineSpacing = linespace
     return style as NSParagraphStyle
   }()
-  private(set) lazy var edgeInset: NSSize = if self.vertical {
-    NSSize(width: borderHeight + cornerRadius, height: borderWidth + cornerRadius)
-  } else {
-    NSSize(width: borderWidth + cornerRadius, height: borderHeight + cornerRadius)
+  /// Vertical gap between the preedit line and the first candidate line.
+  var preeditGap: CGFloat {
+    max(0, preeditLinespace)
   }
+  private(set) lazy var edgeInset: NSSize = {
+    let lineInset = min(cornerRadius, 8) + borderHeight
+    let crossInset = min(cornerRadius, 10) + borderWidth
+    if self.vertical {
+      return NSSize(width: lineInset, height: crossInset)
+    }
+    return NSSize(width: crossInset, height: lineInset)
+  }()
+  /// Top inset after compensating for the font's built-in leading above glyphs.
+  private(set) lazy var topInsetHeight: CGFloat = {
+    guard !vertical else { return edgeInset.height }
+    let opticalTrim = min(4, (fontSize ?? Self.defaultFontSize) * 0.25)
+    return max(0, edgeInset.height - opticalTrim)
+  }()
   private(set) lazy var borderLineWidth: CGFloat = min(borderHeight, borderWidth)
   private(set) var candidateFormat: String {
     get {
@@ -261,12 +274,12 @@ final class SquirrelTheme {
         mutualExclusive ?= config.getBool("\(prefix)/mutual_exclusive")
         showPaging ?= config.getBool("\(prefix)/show_paging")
         candidateFormat ?= config.getString("\(prefix)/candidate_format")
-        fontName ?= config.getString("\(prefix)/font_face")
-        fontSize ?= config.getDouble("\(prefix)/font_point")
-        labelFontName ?= config.getString("\(prefix)/label_font_face")
-        labelFontSize ?= config.getDouble("\(prefix)/label_font_point")
-        commentFontName ?= config.getString("\(prefix)/comment_font_face")
-        commentFontSize ?= config.getDouble("\(prefix)/comment_font_point")
+        if let value = config.getString("\(prefix)/font_face") { fontName = value }
+        if let value = config.getDouble("\(prefix)/font_point") { fontSize = value }
+        if let value = config.getString("\(prefix)/label_font_face") { labelFontName = value }
+        if let value = config.getDouble("\(prefix)/label_font_point") { labelFontSize = value }
+        if let value = config.getString("\(prefix)/comment_font_face") { commentFontName = value }
+        if let value = config.getDouble("\(prefix)/comment_font_point") { commentFontSize = value }
 
         alpha ?= config.getDouble("\(prefix)/alpha").map { max(0, min(1, $0)) }
         cornerRadius ?= config.getDouble("\(prefix)/corner_radius")
@@ -293,10 +306,10 @@ final class SquirrelTheme {
       translucency ?= previewOverrides.translucency
       memorizeSize ?= previewOverrides.memorizeSize
       candidateFormat ?= previewOverrides.candidateFormat
-      fontName ?= previewOverrides.fontFace
-      fontSize ?= previewOverrides.fontPoint
-      labelFontSize ?= previewOverrides.labelFontPoint
-      commentFontSize ?= previewOverrides.commentFontPoint
+      if let value = previewOverrides.fontFace { fontName = value }
+      if let value = previewOverrides.fontPoint { fontSize = value }
+      if let value = previewOverrides.labelFontPoint { labelFontSize = value }
+      if let value = previewOverrides.commentFontPoint { commentFontSize = value }
       cornerRadius ?= previewOverrides.cornerRadius
       hilitedCornerRadius ?= previewOverrides.hilitedCornerRadius
       borderWidth ?= previewOverrides.borderWidth

@@ -20,7 +20,7 @@ struct SquirrelApp {
   static let rimeAppName = isUpstreamIdentity ? "rime.squirrel" : "rime.rimeflow"
   static let rimeBuilderAppName = isUpstreamIdentity ? "rime.squirrel-builder" : "rime.rimeflow-builder"
   static let distributionCodeName = isUpstreamIdentity ? "Squirrel" : "RimeFlow"
-  static let distributionName = isUpstreamIdentity ? "鼠鬚管" : "流韵输入法"
+  static let distributionName = isUpstreamIdentity ? "鼠鬚管" : "行云笺"
   static let userDirectoryName = isUpstreamIdentity ? "Rime" : "RimeFlow"
   static let logDirectoryName = isUpstreamIdentity ? "rime.squirrel" : "rimeflow"
 
@@ -133,6 +133,27 @@ struct SquirrelApp {
         NSApp.squirrelAppDelegate.loadSettings()
         if !SquirrelApp.isUpstreamIdentity {
           RimeFlowSyncManager.shared.startIfConfigured()
+        }
+        if ProcessInfo.processInfo.environment["RIMEFLOW_INTERNAL_UI_TEST"] == "1" {
+          let rawRoute = ProcessInfo.processInfo.environment[
+            "RIMEFLOW_INTERNAL_SETTINGS_ROUTE"
+          ] ?? "appearance"
+          let route: RimeFlowSettingsRoute
+          switch rawRoute {
+          case "rules":
+            route = .rules
+          case "dictionaries":
+            route = .dictionaries
+          case "clipboard":
+            route = .clipboardHistory
+          case "devices":
+            route = .devices
+          default:
+            route = .appearance
+          }
+          DispatchQueue.main.async {
+            RimeFlowSettingsWindowController.shared.present(route: route)
+          }
         }
         print("\(SquirrelApp.appName) reporting!")
       }

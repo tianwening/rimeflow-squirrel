@@ -79,6 +79,7 @@ final class SquirrelPanel: NSPanel {
   var position: NSRect
   private var screenRect: NSRect = .zero
   private var maxHeight: CGFloat = 0
+  private var maxWidth: CGFloat = 0
 
   private var pendingStatus: (message: String, inputMode: InputMode?)?
   private var statusTimer: Timer?
@@ -216,6 +217,7 @@ final class SquirrelPanel: NSPanel {
     statusTimer = nil
     orderOut(nil)
     maxHeight = 0
+    maxWidth = 0
   }
 
   // Main function to add attributes to text output from librime
@@ -411,7 +413,11 @@ private extension SquirrelPanel {
     let fontScale = font.pointSize / 12
     let textWidthRatio = min(1, 1 / (vertical ? 4 : 3) + fontScale / 12)
     let maxWidth = if vertical {
-      screenRect.height * textWidthRatio - theme.edgeInset.height * 2
+      screenRect.height * textWidthRatio - theme.topInsetHeight - theme.edgeInset.height
+    } else if theme.linear {
+      // Keep the horizontal candidate bar on one line so candidates changing
+      // length do not make the panel wrap/unwrap and bounce vertically.
+      screenRect.width * 0.95 - theme.edgeInset.width * 2
     } else {
       screenRect.width * textWidthRatio - theme.edgeInset.width * 2
     }
@@ -440,7 +446,7 @@ private extension SquirrelPanel {
 
     // Break line if the text is too long, based on screen size.
     let textWidth = maxTextWidth()
-    let maxTextHeight = vertical ? screenRect.width - theme.edgeInset.width * 2 : screenRect.height - theme.edgeInset.height * 2
+    let maxTextHeight = vertical ? screenRect.width - theme.edgeInset.width * 2 : screenRect.height - theme.topInsetHeight - theme.edgeInset.height
     view.textContainer.size = NSSize(width: textWidth, height: maxTextHeight)
 
     var panelRect = NSRect.zero
@@ -457,7 +463,7 @@ private extension SquirrelPanel {
     }
 
     if vertical {
-      panelRect.size = NSSize(width: min(0.95 * screenRect.width, contentRect.height + theme.edgeInset.height * 2),
+      panelRect.size = NSSize(width: min(0.95 * screenRect.width, contentRect.height + theme.topInsetHeight + theme.edgeInset.height),
                               height: min(0.95 * screenRect.height, contentRect.width + theme.edgeInset.width * 2) + theme.pagingOffset)
 
       // To avoid jumping up and down while typing, use the lower screen when
@@ -474,9 +480,17 @@ private extension SquirrelPanel {
         panelRect.origin.x += preeditRect.height + theme.edgeInset.width
       }
     } else {
-      panelRect.size = NSSize(width: min(0.95 * screenRect.width, contentRect.width + theme.edgeInset.width * 2),
-                              height: min(0.95 * screenRect.height, contentRect.height + theme.edgeInset.height * 2))
-      panelRect.size.width += theme.pagingOffset
+      let availableWidth = 0.95 * screenRect.width
+      var panelWidth = min(availableWidth, contentRect.width + theme.edgeInset.width * 2) + theme.pagingOffset
+      if theme.memorizeSize {
+        // Keep the horizontal candidate bar from shrinking while composing so
+        // the window edge and following candidates do not bounce around as
+        // the candidate list changes.
+        maxWidth = max(maxWidth, panelWidth)
+        panelWidth = min(availableWidth, maxWidth)
+      }
+      panelRect.size = NSSize(width: panelWidth,
+                              height: min(0.95 * screenRect.height, contentRect.height + theme.topInsetHeight + theme.edgeInset.height))
       panelRect.origin = NSPoint(x: position.minX - theme.pagingOffset, y: position.minY - SquirrelTheme.offsetHeight - panelRect.height)
     }
     if panelRect.maxX > screenRect.maxX {
@@ -498,7 +512,13 @@ private extension SquirrelPanel {
     if panelRect.minY < screenRect.minY {
       panelRect.origin.y = screenRect.minY
     }
-    self.setFrame(panelRect, display: true)
+    // Align the window frame to whole points so fractional text metrics do
+    // not shift glyph rasterization between keystrokes.
+    panelRect.origin.x.round(.toNearestOrAwayFromZero)
+    panelRect.origin.y.round(.toNearestOrAwayFromZero)
+    panelRect.size.width.round(.up)
+    panelRect.size.height.round(.up)
+    self.setFrame(panelRect, display: false)
 
     // rotate the view, the core in vertical mode!
     if vertical {
@@ -515,7 +535,7 @@ private extension SquirrelPanel {
     view.textView.frame = contentView!.bounds
     view.textView.frame.size.width -= theme.pagingOffset
     view.textView.frame.origin.x += theme.pagingOffset
-    view.textView.textContainerInset = theme.edgeInset
+    view.textView.textContainerInset = NSSize(width: theme.edgeInset.width, height: theme.topInsetHeight)
 
     if theme.translucency {
       back.frame = contentView!.bounds
@@ -526,8 +546,11 @@ private extension SquirrelPanel {
       back.isHidden = true
     }
     alphaValue = theme.alpha
+    view.needsDisplay = true
+    view.displayIfNeeded()
     invalidateShadow()
     orderFront(nil)
+    self.displayIfNeeded()
     // voila!
   }
 

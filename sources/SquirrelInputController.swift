@@ -248,12 +248,40 @@ final class SquirrelInputController: IMKInputController {
     menu.addItem(sync)
     if !SquirrelApp.isUpstreamIdentity {
       menu.addItem(RimeFlowSyncMenuController.shared.buildSyncMenuItem())
-      let appRules = NSMenuItem(title: "按应用输入规则…", action: #selector(openAppRules), keyEquivalent: "")
+      let settingsCenter = NSMenuItem(
+        title: "行云笺设置…",
+        action: #selector(openSettingsCenter),
+        keyEquivalent: ","
+      )
+      settingsCenter.target = self
+      menu.addItem(settingsCenter)
+      let appRules = NSMenuItem(title: "输入规则…", action: #selector(openAppRules), keyEquivalent: "")
       appRules.target = self
       menu.addItem(appRules)
       let themeManager = NSMenuItem(title: "外观与皮肤…", action: #selector(openThemeManager), keyEquivalent: "")
       themeManager.target = self
       menu.addItem(themeManager)
+      let dictionaryManager = NSMenuItem(
+        title: "词库管理…",
+        action: #selector(openDictionaryManager),
+        keyEquivalent: ""
+      )
+      dictionaryManager.target = self
+      menu.addItem(dictionaryManager)
+      let clipboardHistory = NSMenuItem(
+        title: "剪贴板历史…",
+        action: #selector(openClipboardHistory),
+        keyEquivalent: ""
+      )
+      clipboardHistory.target = self
+      menu.addItem(clipboardHistory)
+      let deviceManager = NSMenuItem(
+        title: "设备管理…",
+        action: #selector(openDeviceManagement),
+        keyEquivalent: ""
+      )
+      deviceManager.target = self
+      menu.addItem(deviceManager)
     }
     menu.addItem(logDir)
     menu.addItem(setting)
@@ -282,11 +310,30 @@ final class SquirrelInputController: IMKInputController {
   }
 
   @objc func openAppRules() {
-    RimeFlowAppRulesWindowController.shared.present(suggestedBundleIdentifier: client?.bundleIdentifier())
+    RimeFlowSettingsWindowController.shared.present(
+      route: .rules,
+      suggestedBundleIdentifier: client?.bundleIdentifier()
+    )
   }
 
   @objc func openThemeManager() {
-    RimeFlowThemeWindowController.shared.present()
+    RimeFlowSettingsWindowController.shared.present(route: .appearance)
+  }
+
+  @objc func openDictionaryManager() {
+    RimeFlowSettingsWindowController.shared.present(route: .dictionaries)
+  }
+
+  @objc func openSettingsCenter() {
+    RimeFlowSettingsWindowController.shared.present(route: .appearance)
+  }
+
+  @objc func openClipboardHistory() {
+    RimeFlowSettingsWindowController.shared.present(route: .clipboardHistory)
+  }
+
+  @objc func openDeviceManagement() {
+    RimeFlowSettingsWindowController.shared.present(route: .devices)
   }
 
   @objc func checkForUpdates() {
@@ -521,14 +568,8 @@ private extension SquirrelInputController {
       if let schema_id = status.schema_id, schemaId == "" || schemaId != String(cString: schema_id) {
         schemaId = String(cString: schema_id)
         NSApp.squirrelAppDelegate.loadSettings(for: schemaId)
-        // inline preedit
-        if let panel = NSApp.squirrelAppDelegate.panel {
-          inlinePreedit = (panel.inlinePreedit && !rimeAPI.get_option(session, "no_inline")) || rimeAPI.get_option(session, "inline")
-          inlineCandidate = panel.inlineCandidate && !rimeAPI.get_option(session, "no_inline")
-          // if not inline, embed soft cursor in preedit string
-          rimeAPI.set_option(session, "soft_cursor", !inlinePreedit)
-        }
       }
+      syncPreeditPresentation()
       if !SquirrelApp.isUpstreamIdentity {
         observeRimeFlowAsciiMode(status.is_ascii_mode)
       }
@@ -630,6 +671,20 @@ private extension SquirrelInputController {
       _ = rimeAPI.free_context(&ctx)
     } else {
       hidePalettes()
+    }
+  }
+
+  private func syncPreeditPresentation() {
+    guard session != 0, let panel = NSApp.squirrelAppDelegate.panel else {
+      return
+    }
+    let noInline = rimeAPI.get_option(session, "no_inline")
+    let nextInlinePreedit = (panel.inlinePreedit && !noInline) || rimeAPI.get_option(session, "inline")
+    let nextInlineCandidate = panel.inlineCandidate && !noInline
+    inlinePreedit = nextInlinePreedit
+    inlineCandidate = nextInlineCandidate
+    if rimeAPI.get_option(session, "soft_cursor") {
+      rimeAPI.set_option(session, "soft_cursor", false)
     }
   }
 

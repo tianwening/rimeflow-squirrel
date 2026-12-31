@@ -90,12 +90,12 @@ if [ "${RIMEFLOW_BUILD:-0}" = "1" ]; then
 <?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
   <channel>
-    <title>流韵输入法更新频道</title>
+    <title>行云笺更新频道</title>
     <link>${appcast_url}</link>
-    <description>流韵输入法（RimeFlow）官方更新源</description>
+    <description>行云笺（RimeFlow）官方更新源</description>
     <language>zh</language>
     <item>
-      <title>流韵输入法 ${app_version}</title>
+      <title>行云笺 ${app_version}</title>
       <sparkle:minimumSystemVersion>13.0.0</sparkle:minimumSystemVersion>
       <pubDate>${pub_date}</pubDate>
       <enclosure url="${download_url}"

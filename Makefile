@@ -1,4 +1,4 @@
-.PHONY: all install deps release debug package package-all package-one archive archive-all archive-one
+.PHONY: all install deps release debug package package-all package-one archive archive-all archive-one settings-ui
 
 all: release
 install: install-release
@@ -193,6 +193,15 @@ endif
 endif
 ifneq ($(strip $(RIMEFLOW_RIME_ICE_DIR)),)
 BUILD_SETTINGS += ENABLE_USER_SCRIPT_SANDBOXING=NO
+endif
+ifeq ($(RIMEFLOW_BUILD),1)
+release: settings-ui
+debug: settings-ui
+
+settings-ui:
+	node "$(CURDIR)/../../packages/settings-ui/scripts/build.mjs"
+	node "$(CURDIR)/../../packages/settings-ui/scripts/verify.mjs"
+	node "$(CURDIR)/../../packages/settings-ui/scripts/verify-lock.mjs" "$(CURDIR)/RimeFlowSettingsUI.lock.json"
 endif
 ifeq ($(RIMEFLOW_BUILD),1)
 BUILD_SETTINGS += RIMEFLOW_SU_FEED_URL="https://github.com/tianwening/rimeflow/releases/latest/download/appcast-$(MACOS_ARCH).xml"

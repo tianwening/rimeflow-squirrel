@@ -13,13 +13,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "流韵输入法"
+            "value" : "行云笺"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "流韻輸入法"
+            "value" : "行雲箋"
           }
         }
       }
@@ -37,13 +37,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "流韵输入法"
+            "value" : "行云笺"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "流韻輸入法"
+            "value" : "行雲箋"
           }
         }
       }
@@ -60,13 +60,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "流韵输入法"
+            "value" : "行云笺"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "流韻輸入法"
+            "value" : "行雲箋"
           }
         }
       }
@@ -83,13 +83,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "流韵输入法（简体）"
+            "value" : "行云笺"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "流韻輸入法（簡體）"
+            "value" : "行云笺"
           }
         }
       }
@@ -106,13 +106,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "流韵输入法（繁体）"
+            "value" : "行雲箋"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "流韻輸入法（繁體）"
+            "value" : "行雲箋"
           }
         }
       }

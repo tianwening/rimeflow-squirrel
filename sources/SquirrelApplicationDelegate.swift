@@ -241,6 +241,7 @@ final class SquirrelApplicationDelegate: NSObject, NSApplicationDelegate, SPUSta
     if !SquirrelApp.isUpstreamIdentity {
       RimeFlowThemeRuntime.shared.migrateLegacyPreferencesIfNeeded()
       _ = RimeFlowThemeRuntime.shared.sanitizeManagedConfiguration()
+      RimeFlowDictionaryRuntime.shared.synchronizeBeforeRimeStart()
     }
     forceFullCheckOnNextMaintenance = shouldForceFullDeploymentForVersionChange()
     // swiftlint:disable identifier_name

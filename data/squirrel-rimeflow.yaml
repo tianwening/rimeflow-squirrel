@@ -38,10 +38,10 @@ style:
 
   corner_radius: 13
   hilited_corner_radius: 9
-  border_height: 1
-  border_width: 1
+  border_height: 0
+  border_width: 0
   # Space between candidates in stacked layout
-  line_spacing: 5
+  line_spacing: 10
   # Space between preedit and candidates in non-inline mode
   spacing: 8
   # A number greater than 0 renders shadow around high-lighted candidate
@@ -60,9 +60,9 @@ style:
   font_face: 'PingFangSC-Medium'
   font_point: 16
   label_font_face: '.AppleSystemUIFont'
-  label_font_point: 11
+  label_font_point: 14
   comment_font_face: 'PingFangSC-Regular'
-  comment_font_point: 13
+  comment_font_point: 16
 
 preset_color_schemes:
   native:
@@ -547,12 +547,3 @@ app_options:
     no_inline: true
   co.zeit.hyper:
     ascii_mode: true
-  com.google.Chrome:
-    # 規避 https://github.com/rime/squirrel/issues/435
-    inline: true
-  com.microsoft.edgemac:
-    # 規避 https://github.com/rime/squirrel/issues/906
-    inline: true
-  ru.keepcoder.Telegram:
-    # 規避 https://github.com/rime/squirrel/issues/475
-    inline: true
