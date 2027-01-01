@@ -75,6 +75,11 @@ struct RimeFlowVoiceModelRelease: Decodable, Equatable {
           RimeFlowVoicePackageManager.isValidSHA256(sha256) else {
       throw RimeFlowVoiceError.invalidManifest("模型发布信息不完整")
     }
+    let wholeChunks = size / chunkSize
+    let expectedChunkCount = wholeChunks + (size % chunkSize == 0 ? 0 : 1)
+    guard UInt64(chunks.count) == expectedChunkCount else {
+      throw RimeFlowVoiceError.invalidManifest("模型分片数量与大小不一致")
+    }
     for chunk in chunks where !RimeFlowVoicePackageManager.isSafeBasename(chunk) {
       throw RimeFlowVoiceError.invalidManifest("模型分片文件名不安全")
     }
@@ -106,9 +111,17 @@ struct RimeFlowVoiceInstallation: Equatable {
   let isDevelopmentOverride: Bool
 }
 
+private enum RimeFlowVoiceFetchError: Error {
+  case httpStatus(Int)
+  case transport(Error)
+  case invalidResponse
+}
+
 final class RimeFlowVoicePackageManager {
   static let shared = RimeFlowVoicePackageManager()
   private static let maximumConcurrentChunkDownloads = 6
+  private static let downloadAttempts = 3
+  private static let diskSpaceReserveBytes: UInt64 = 128 * 1024 * 1024
 
   static let defaultReleaseBaseURL =
     "https://github.com/tianwening/voice-core/releases/download/voice-artifacts/"
@@ -151,6 +164,7 @@ final class RimeFlowVoicePackageManager {
   private let releaseBaseURL: URL
   private let publicKeyBase64: String
   private let allowInsecureLocal: Bool
+  private let availableDiskSpaceProvider: (URL) -> UInt64?
   private let queue = DispatchQueue(label: "io.github.tianwening.rimeflow.voice.packages")
   private let session: URLSession
   private let stateLock = NSLock()
@@ -162,7 +176,9 @@ final class RimeFlowVoicePackageManager {
     dataRoot: URL? = nil,
     releaseBaseURL: URL? = nil,
     publicKeyBase64: String = RimeFlowMinisignVerifier.releasePublicKeyBase64,
-    allowInsecureLocal: Bool = false
+    allowInsecureLocal: Bool = false,
+    availableDiskSpaceProvider: ((URL) -> UInt64?)? = nil,
+    urlSession: URLSession? = nil
   ) {
     let environment = ProcessInfo.processInfo.environment
     if let override = environment["RIMEFLOW_VOICE_DATA_DIR"], !override.isEmpty {
@@ -190,11 +206,18 @@ final class RimeFlowVoicePackageManager {
     }
     self.publicKeyBase64 = publicKeyBase64
     self.allowInsecureLocal = localAllowed
-    let configuration = URLSessionConfiguration.ephemeral
-    configuration.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
-    configuration.timeoutIntervalForRequest = 120
-    configuration.timeoutIntervalForResource = 300
-    session = URLSession(configuration: configuration)
+    self.availableDiskSpaceProvider = availableDiskSpaceProvider ?? { url in
+      Self.volumeAvailableCapacity(at: url)
+    }
+    if let urlSession {
+      session = urlSession
+    } else {
+      let configuration = URLSessionConfiguration.ephemeral
+      configuration.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+      configuration.timeoutIntervalForRequest = 120
+      configuration.timeoutIntervalForResource = 300
+      session = URLSession(configuration: configuration)
+    }
   }
 
   var isDownloading: Bool {
@@ -322,6 +345,82 @@ final class RimeFlowVoicePackageManager {
     }
   }
 
+  static func estimatedRequiredDiskSpace(
+    existingBytes: UInt64,
+    downloadBytes: UInt64,
+    reserveBytes: UInt64
+  ) -> UInt64 {
+    var required = existingBytes
+    required = saturatingAdd(required, downloadBytes)
+    required = saturatingAdd(required, downloadBytes)
+    return saturatingAdd(required, reserveBytes)
+  }
+
+  private static func saturatingAdd(_ lhs: UInt64, _ rhs: UInt64) -> UInt64 {
+    let (sum, overflow) = lhs.addingReportingOverflow(rhs)
+    return overflow ? UInt64.max : sum
+  }
+
+  private static func formatBytes(_ bytes: UInt64) -> String {
+    let formatter = ByteCountFormatter()
+    formatter.allowedUnits = [.useMB, .useGB]
+    formatter.countStyle = .file
+    let clamped = min(bytes, UInt64(Int64.max))
+    return formatter.string(fromByteCount: Int64(clamped))
+  }
+
+  private static func volumeAvailableCapacity(at url: URL) -> UInt64? {
+    var probe = url
+    let fileManager = FileManager.default
+    while !fileManager.fileExists(atPath: probe.path) {
+      let parent = probe.deletingLastPathComponent()
+      if parent.path == probe.path {
+        break
+      }
+      probe = parent
+    }
+    guard let values = try? probe.resourceValues(
+      forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey]
+    ) else {
+      return nil
+    }
+    if let important = values.volumeAvailableCapacityForImportantUsage, important > 0 {
+      return UInt64(important)
+    }
+    if let capacity = values.volumeAvailableCapacity, capacity > 0 {
+      return UInt64(capacity)
+    }
+    return nil
+  }
+
+  private func runtimeIsCurrent(_ manifest: RimeFlowVoiceRuntimeManifest) -> Bool {
+    let runtimeRoot = dataRoot.appendingPathComponent("runtime", isDirectory: true)
+    guard let active = readRuntimeActive(in: runtimeRoot),
+          active.version == manifest.version,
+          active.apiVersion == manifest.apiVersion,
+          let helper = resolveHelper(active.helper, under: runtimeRoot),
+          FileManager.default.isExecutableFile(atPath: helper.path) else {
+      return false
+    }
+    return true
+  }
+
+  private func modelIsCurrent(
+    release: RimeFlowVoiceModelRelease,
+    modelID: String
+  ) -> Bool {
+    let destination = dataRoot
+      .appendingPathComponent("models", isDirectory: true)
+      .appendingPathComponent(modelID, isDirectory: true)
+    guard Self.modelFilesComplete(in: destination),
+          let marker = readModelMarker(in: destination),
+          marker.version == release.version,
+          marker.sha256.lowercased() == release.sha256.lowercased() else {
+      return false
+    }
+    return true
+  }
+
   private func developmentInstallation() -> RimeFlowVoiceInstallation? {
     let environment = ProcessInfo.processInfo.environment
     guard let helperPath = environment["RIMEFLOW_VOICE_HELPER_PATH"],
@@ -402,6 +501,24 @@ final class RimeFlowVoicePackageManager {
     guard Self.isValidRuntimeVersion(runtimeManifest.version) else {
       throw RimeFlowVoiceError.invalidManifest("运行时版本号不安全")
     }
+    let runtimeDownloadBytes = runtimeIsCurrent(runtimeManifest) ? 0 : runtimeAsset.size
+    let modelDownloadBytes = modelIsCurrent(
+      release: modelRelease,
+      modelID: modelID
+    ) ? 0 : modelRelease.size
+    let downloadedBytes = Self.saturatingAdd(runtimeDownloadBytes, modelDownloadBytes)
+    if downloadedBytes > 0, let available = availableDiskSpaceProvider(dataRoot) {
+      let required = Self.estimatedRequiredDiskSpace(
+        existingBytes: installedSizeBytes(),
+        downloadBytes: downloadedBytes,
+        reserveBytes: Self.diskSpaceReserveBytes
+      )
+      if available < required {
+        throw RimeFlowVoiceError.insufficientDiskSpace(
+          "需要约 \(Self.formatBytes(required))，当前可用 \(Self.formatBytes(available))"
+        )
+      }
+    }
 
     try FileManager.default.createDirectory(
       at: dataRoot,
@@ -431,11 +548,7 @@ final class RimeFlowVoicePackageManager {
     progress: @escaping (Double, String) -> Void
   ) throws {
     let runtimeRoot = dataRoot.appendingPathComponent("runtime", isDirectory: true)
-    if let active = readRuntimeActive(in: runtimeRoot),
-       active.version == manifest.version,
-       active.apiVersion == manifest.apiVersion,
-       let helper = resolveHelper(active.helper, under: runtimeRoot),
-       FileManager.default.isExecutableFile(atPath: helper.path) {
+    if runtimeIsCurrent(manifest) {
       return
     }
     guard let url = URL(string: asset.url) else {
@@ -466,6 +579,7 @@ final class RimeFlowVoicePackageManager {
       [.posixPermissions: 0o755],
       ofItemAtPath: helperURL.path
     )
+    try validateRuntimeHelper(helperURL)
     let versionsRoot = runtimeRoot.appendingPathComponent("versions", isDirectory: true)
     try FileManager.default.createDirectory(
       at: versionsRoot,
@@ -499,11 +613,66 @@ final class RimeFlowVoicePackageManager {
       if hadOld {
         try? FileManager.default.removeItem(at: backup)
       }
+      removeObsoleteRuntimeVersions(
+        in: versionsRoot,
+        keeping: manifest.version
+      )
     } catch {
       if hadOld, !FileManager.default.fileExists(atPath: destination.path) {
         try? FileManager.default.moveItem(at: backup, to: destination)
       }
       throw error
+    }
+  }
+
+  private func validateRuntimeHelper(_ helperURL: URL) throws {
+    let process = Process()
+    process.executableURL = helperURL
+    process.arguments = ["--self-check"]
+    let outputPipe = Pipe()
+    let errorPipe = Pipe()
+    process.standardOutput = outputPipe
+    process.standardError = errorPipe
+    let done = DispatchSemaphore(value: 0)
+    process.terminationHandler = { _ in done.signal() }
+    do {
+      try process.run()
+    } catch {
+      throw RimeFlowVoiceError.helperFailed("无法启动运行时自检")
+    }
+    if done.wait(timeout: .now() + 15) == .timedOut {
+      process.terminate()
+      _ = done.wait(timeout: .now() + 2)
+      throw RimeFlowVoiceError.helperFailed("运行时自检超时")
+    }
+    let output = outputPipe.fileHandleForReading.readDataToEndOfFile()
+    guard process.terminationStatus == 0 else {
+      let detail = String(decoding: output, as: UTF8.self)
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+      throw RimeFlowVoiceError.helperFailed(
+        detail.isEmpty ? "运行时自检失败" : "运行时自检失败：\(detail)"
+      )
+    }
+    guard let info = try? JSONSerialization.jsonObject(with: output) as? [String: Any],
+          let apiVersion = (info["api_version"] as? NSNumber)?.intValue,
+          apiVersion == 1,
+          let capabilities = info["capabilities"] as? [String],
+          capabilities.contains("asr.online"),
+          capabilities.contains("asr.offline") else {
+      throw RimeFlowVoiceError.helperFailed("运行时不兼容当前语音协议")
+    }
+  }
+
+  private func removeObsoleteRuntimeVersions(in versionsRoot: URL, keeping version: String) {
+    guard let entries = try? FileManager.default.contentsOfDirectory(
+      at: versionsRoot,
+      includingPropertiesForKeys: nil,
+      options: []
+    ) else {
+      return
+    }
+    for entry in entries where entry.lastPathComponent != version {
+      try? FileManager.default.removeItem(at: entry)
     }
   }
 
@@ -514,43 +683,83 @@ final class RimeFlowVoicePackageManager {
   ) throws {
     let modelsRoot = dataRoot.appendingPathComponent("models", isDirectory: true)
     let destination = modelsRoot.appendingPathComponent(modelID, isDirectory: true)
-    if Self.modelFilesComplete(in: destination),
-       let marker = readModelMarker(in: destination),
-       marker.version == release.version,
-       marker.sha256.lowercased() == release.sha256.lowercased() {
+    if modelIsCurrent(release: release, modelID: modelID) {
       return
     }
-    let tempRoot = try makeTemporaryDirectory(prefix: "model")
-    defer { try? FileManager.default.removeItem(at: tempRoot) }
-    let packageURL = tempRoot.appendingPathComponent("model.tar.bz2")
     guard let maximumChunkSize = Int(exactly: release.chunkSize),
           maximumChunkSize > 0,
           maximumChunkSize <= 128 * 1024 * 1024 else {
       throw RimeFlowVoiceError.invalidManifest("模型分片大小无效")
     }
+    cleanupStaleModelCaches(keepingSHA256: release.sha256.lowercased())
+    let tempRoot = try makeModelCacheDirectory(sha256: release.sha256.lowercased())
+    do {
+      try installModel(
+        release: release,
+        modelID: modelID,
+        modelsRoot: modelsRoot,
+        destination: destination,
+        tempRoot: tempRoot,
+        maximumChunkSize: maximumChunkSize,
+        progress: progress
+      )
+      try? FileManager.default.removeItem(at: tempRoot)
+    } catch {
+      if !Self.shouldRetainModelCache(after: error) {
+        try? FileManager.default.removeItem(at: tempRoot)
+      }
+      throw error
+    }
+  }
+
+  private func installModel(
+    release: RimeFlowVoiceModelRelease,
+    modelID: String,
+    modelsRoot: URL,
+    destination: URL,
+    tempRoot: URL,
+    maximumChunkSize: Int,
+    progress: @escaping (Double, String) -> Void
+  ) throws {
+    let packageURL = tempRoot.appendingPathComponent("model.tar.bz2")
     let totalChunks = release.chunks.count
     let chunksRoot = tempRoot.appendingPathComponent("chunks", isDirectory: true)
     try FileManager.default.createDirectory(
       at: chunksRoot,
       withIntermediateDirectories: true
     )
-    let slots = DispatchSemaphore(value: Self.maximumConcurrentChunkDownloads)
-    let group = DispatchGroup()
-    let workerQueue = DispatchQueue(
-      label: "io.github.tianwening.rimeflow.voice.package-chunks",
-      attributes: .concurrent
-    )
+    let workerQueue = OperationQueue()
+    workerQueue.name = "io.github.tianwening.rimeflow.voice.package-chunks"
+    workerQueue.maxConcurrentOperationCount = Self.maximumConcurrentChunkDownloads
+    workerQueue.qualityOfService = .utility
     let errorLock = NSLock()
     let progressLock = NSLock()
     var firstError: Error?
     var completedChunks = 0
     report(progress, 0.2, "下载离线模型 0/\(totalChunks)")
     for (index, chunk) in release.chunks.enumerated() {
-      group.enter()
-      workerQueue.async {
-        defer { group.leave() }
-        slots.wait()
-        defer { slots.signal() }
+      guard let expectedSize = Self.expectedChunkSize(for: release, index: index) else {
+        throw RimeFlowVoiceError.invalidManifest("模型分片大小无效")
+      }
+      let partURL = chunksRoot.appendingPathComponent(
+        String(format: "%04d.part", index)
+      )
+      let existingSize = (try? partURL.resourceValues(forKeys: [.fileSizeKey]))?
+        .fileSize
+      if existingSize == expectedSize {
+        progressLock.lock()
+        completedChunks += 1
+        let completed = completedChunks
+        progressLock.unlock()
+        let fraction = Double(completed) / Double(max(1, totalChunks))
+        report(
+          progress,
+          0.2 + fraction * 0.55,
+          "下载离线模型 \(completed)/\(totalChunks)"
+        )
+        continue
+      }
+      workerQueue.addOperation { [self] in
         errorLock.lock()
         let alreadyFailed = firstError != nil
         errorLock.unlock()
@@ -562,18 +771,9 @@ final class RimeFlowVoicePackageManager {
           let data = try self.fetchData(
             url: self.releaseBaseURL.appendingPathComponent(chunk)
           )
-          if index < totalChunks - 1 {
-            guard data.count == maximumChunkSize else {
-              throw RimeFlowVoiceError.checksumMismatch
-            }
-          } else {
-            guard data.count <= maximumChunkSize else {
-              throw RimeFlowVoiceError.checksumMismatch
-            }
+          guard data.count == expectedSize else {
+            throw RimeFlowVoiceError.checksumMismatch
           }
-          let partURL = chunksRoot.appendingPathComponent(
-            String(format: "%04d.part", index)
-          )
           try data.write(to: partURL, options: .atomic)
           progressLock.lock()
           completedChunks += 1
@@ -594,12 +794,13 @@ final class RimeFlowVoicePackageManager {
         }
       }
     }
-    group.wait()
+    workerQueue.waitUntilAllOperationsAreFinished()
     try checkCancellation()
     if let firstError {
       throw firstError
     }
 
+    try? FileManager.default.removeItem(at: packageURL)
     FileManager.default.createFile(atPath: packageURL.path, contents: nil)
     let output = try FileHandle(forWritingTo: packageURL)
     defer { try? output.close() }
@@ -624,6 +825,7 @@ final class RimeFlowVoicePackageManager {
       throw RimeFlowVoiceError.checksumMismatch
     }
     let extractedURL = tempRoot.appendingPathComponent("extracted", isDirectory: true)
+    try? FileManager.default.removeItem(at: extractedURL)
     try extractTar(packageURL, to: extractedURL, compressedWithBzip2: true)
     guard let modelRoot = locateModelRoot(in: extractedURL) else {
       throw RimeFlowVoiceError.invalidManifest("模型包缺少必要文件")
@@ -663,6 +865,65 @@ final class RimeFlowVoicePackageManager {
     }
   }
 
+  private static func expectedChunkSize(
+    for release: RimeFlowVoiceModelRelease,
+    index: Int
+  ) -> Int? {
+    let (offset, overflow) = release.chunkSize.multipliedReportingOverflow(
+      by: UInt64(index)
+    )
+    guard !overflow, offset < release.size else {
+      return nil
+    }
+    let remaining = release.size - offset
+    return Int(exactly: min(release.chunkSize, remaining))
+  }
+
+  private static func shouldRetainModelCache(after error: Error) -> Bool {
+    if error is CancellationError {
+      return true
+    }
+    if let voiceError = error as? RimeFlowVoiceError,
+       case .downloadFailed = voiceError {
+      return true
+    }
+    return false
+  }
+
+  private func makeModelCacheDirectory(sha256: String) throws -> URL {
+    let tmpRoot = dataRoot.appendingPathComponent("tmp", isDirectory: true)
+    try FileManager.default.createDirectory(
+      at: tmpRoot,
+      withIntermediateDirectories: true
+    )
+    let directory = tmpRoot.appendingPathComponent(
+      "model-\(sha256)",
+      isDirectory: true
+    )
+    try FileManager.default.createDirectory(
+      at: directory,
+      withIntermediateDirectories: true
+    )
+    return directory
+  }
+
+  private func cleanupStaleModelCaches(keepingSHA256 sha256: String) {
+    let tmpRoot = dataRoot.appendingPathComponent("tmp", isDirectory: true)
+    guard let entries = try? FileManager.default.contentsOfDirectory(
+      at: tmpRoot,
+      includingPropertiesForKeys: nil,
+      options: []
+    ) else {
+      return
+    }
+    let keep = "model-\(sha256)"
+    for entry in entries
+    where entry.lastPathComponent.hasPrefix("model-")
+      && entry.lastPathComponent != keep {
+      try? FileManager.default.removeItem(at: entry)
+    }
+  }
+
   private func fetchData(url: URL) throws -> Data {
     guard Self.isAllowedURL(url, allowInsecureLocal: allowInsecureLocal) else {
       throw RimeFlowVoiceError.invalidManifest("只允许 HTTPS 下载")
@@ -671,24 +932,54 @@ final class RimeFlowVoicePackageManager {
       try checkCancellation()
       return try Data(contentsOf: url)
     }
-    try checkCancellation()
+    var lastError: Error?
+    for attempt in 0..<Self.downloadAttempts {
+      try checkCancellation()
+      do {
+        return try fetchDataOnce(url: url)
+      } catch {
+        let mapped: Error
+        let retryable: Bool
+        switch error {
+        case let RimeFlowVoiceFetchError.httpStatus(status):
+          mapped = RimeFlowVoiceError.downloadFailed("HTTP \(status)")
+          retryable = status == 408 || status == 429 || (500...599).contains(status)
+        case let RimeFlowVoiceFetchError.transport(underlying):
+          mapped = RimeFlowVoiceError.downloadFailed(underlying.localizedDescription)
+          retryable = Self.isRetryableTransportError(underlying)
+        case RimeFlowVoiceFetchError.invalidResponse:
+          mapped = RimeFlowVoiceError.downloadFailed("响应为空")
+          retryable = false
+        default:
+          mapped = error
+          retryable = false
+        }
+        lastError = mapped
+        guard retryable, attempt + 1 < Self.downloadAttempts else {
+          throw mapped
+        }
+        try waitBeforeRetry(attempt: attempt)
+      }
+    }
+    throw lastError ?? RimeFlowVoiceError.downloadFailed("未知错误")
+  }
+
+  private func fetchDataOnce(url: URL) throws -> Data {
     let semaphore = DispatchSemaphore(value: 0)
-    var result: Result<Data, Error> = .failure(RimeFlowVoiceError.downloadFailed("未知错误"))
+    var result: Result<Data, RimeFlowVoiceFetchError> = .failure(.invalidResponse)
     let task = session.dataTask(with: url) { data, response, error in
       defer { semaphore.signal() }
       if let error {
-        result = .failure(error)
+        result = .failure(.transport(error))
         return
       }
       if let http = response as? HTTPURLResponse,
          !(200..<300).contains(http.statusCode) {
-        result = .failure(
-          RimeFlowVoiceError.downloadFailed("HTTP \(http.statusCode)")
-        )
+        result = .failure(.httpStatus(http.statusCode))
         return
       }
       guard let data else {
-        result = .failure(RimeFlowVoiceError.downloadFailed("响应为空"))
+        result = .failure(.invalidResponse)
         return
       }
       result = .success(data)
@@ -707,6 +998,35 @@ final class RimeFlowVoicePackageManager {
     stateLock.unlock()
     try checkCancellation()
     return try result.get()
+  }
+
+  private func waitBeforeRetry(attempt: Int) throws {
+    let delay = Double(250 << attempt) / 1000.0
+    let deadline = Date().addingTimeInterval(delay)
+    while Date() < deadline {
+      try checkCancellation()
+      Thread.sleep(forTimeInterval: 0.05)
+    }
+  }
+
+  private static func isRetryableTransportError(_ error: Error) -> Bool {
+    guard let urlError = error as? URLError else {
+      return false
+    }
+    switch urlError.code {
+    case .timedOut,
+         .networkConnectionLost,
+         .cannotConnectToHost,
+         .cannotFindHost,
+         .dnsLookupFailed,
+         .notConnectedToInternet,
+         .internationalRoamingOff,
+         .callIsActive,
+         .dataNotAllowed:
+      return true
+    default:
+      return false
+    }
   }
 
   private func extractTar(

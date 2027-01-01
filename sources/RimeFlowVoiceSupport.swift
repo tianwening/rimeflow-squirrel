@@ -12,6 +12,7 @@ enum RimeFlowVoiceError: LocalizedError {
   case signatureInvalid
   case downloadFailed(String)
   case checksumMismatch
+  case insufficientDiskSpace(String)
   case archiveUnsafe
   case helperFailed(String)
 
@@ -35,6 +36,8 @@ enum RimeFlowVoiceError: LocalizedError {
       return "下载失败：\(message)"
     case .checksumMismatch:
       return "语音包校验失败，请重试。"
+    case let .insufficientDiskSpace(message):
+      return "磁盘空间不足：\(message)"
     case .archiveUnsafe:
       return "语音包包含不安全的路径，已取消安装。"
     case let .helperFailed(message):
@@ -285,7 +288,7 @@ final class RimeFlowVoicePreferencesStore {
 enum RimeFlowVoiceText {
   static func cleanTranscript(_ value: String) -> String {
     let stripped = stripAngleTags(value).trimmingCharacters(in: .whitespacesAndNewlines)
-    return tidyCJKSpacing(stripped)
+    return normalizeTechTerms(tidyCJKSpacing(stripped))
   }
 
   static func joinSentences(_ parts: [String]) -> String {
@@ -342,6 +345,95 @@ enum RimeFlowVoiceText {
       index = next
     }
     return output
+  }
+
+  private static func normalizeTechTerms(_ text: String) -> String {
+    let characters = Array(text)
+    guard characters.contains(where: isCJK) else {
+      return text
+    }
+    var output = ""
+    var index = 0
+    while index < characters.count {
+      if !isASCIIAlphanumeric(characters[index])
+        || (index > 0 && isASCIITermCharacter(characters[index - 1])) {
+        output.append(characters[index])
+        index += 1
+        continue
+      }
+      let start = index
+      while index < characters.count, isASCIITermCharacter(characters[index]) {
+        index += 1
+      }
+      var end = index
+      while end > start, characters[end - 1] == "." {
+        end -= 1
+      }
+      let token = String(characters[start..<end])
+      if let fixed = canonicalTerm(token.lowercased()) {
+        output.append(fixed)
+      } else {
+        output.append(token)
+      }
+      if end < index {
+        output.append(contentsOf: characters[end..<index])
+      }
+    }
+    return output
+  }
+
+  private static func canonicalTerm(_ lowercased: String) -> String? {
+    switch lowercased {
+    case "api": return "API"
+    case "json": return "JSON"
+    case "http": return "HTTP"
+    case "https": return "HTTPS"
+    case "html": return "HTML"
+    case "css": return "CSS"
+    case "sql": return "SQL"
+    case "sdk": return "SDK"
+    case "mb": return "MB"
+    case "gb": return "GB"
+    case "kb": return "KB"
+    case "tb": return "TB"
+    case "cpu": return "CPU"
+    case "gpu": return "GPU"
+    case "url": return "URL"
+    case "grpc": return "gRPC"
+    case "github": return "GitHub"
+    case "python": return "Python"
+    case "typescript": return "TypeScript"
+    case "javascript": return "JavaScript"
+    case "node.js": return "Node.js"
+    case "docker": return "Docker"
+    case "kubernetes": return "Kubernetes"
+    case "redis": return "Redis"
+    case "websocket": return "WebSocket"
+    case "react": return "React"
+    case "linux": return "Linux"
+    case "macos": return "macOS"
+    case "windows": return "Windows"
+    case "ios": return "iOS"
+    case "android": return "Android"
+    case "openai": return "OpenAI"
+    case "chatgpt": return "ChatGPT"
+    case "codex": return "Codex"
+    default: return nil
+    }
+  }
+
+  private static func isASCIIAlphanumeric(_ character: Character) -> Bool {
+    guard character.unicodeScalars.count == 1,
+          let scalar = character.unicodeScalars.first else {
+      return false
+    }
+    return (48...57).contains(scalar.value)
+      || (65...90).contains(scalar.value)
+      || (97...122).contains(scalar.value)
+  }
+
+  private static func isASCIITermCharacter(_ character: Character) -> Bool {
+    isASCIIAlphanumeric(character) || ".+#-".contains(character)
   }
 
   private static func isCJK(_ character: Character) -> Bool {

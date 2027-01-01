@@ -296,6 +296,7 @@ final class RimeFlowVoiceSettingsPage: NSObject, RimeFlowSettingsPage {
     guard !isInstalling else {
       return
     }
+    RimeFlowVoiceController.shared.shutdownForSettingsChange()
     isInstalling = true
     hadInstallationBeforeInstall = packages.currentInstallation() != nil
     statusOverride = nil

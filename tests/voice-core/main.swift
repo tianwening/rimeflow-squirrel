@@ -180,6 +180,15 @@ check(
   "English spacing is preserved"
 )
 check(
+  RimeFlowVoiceText.cleanTranscript("打开 Github 上的 json 文件") ==
+    "打开 GitHub 上的 JSON 文件",
+  "mixed Chinese transcript normalizes common tech terms"
+)
+check(
+  RimeFlowVoiceText.cleanTranscript("github json") == "github json",
+  "English-only transcript keeps tech term casing"
+)
+check(
   RimeFlowVoiceText.joinSentences(["你好", "世界"]) == "你好世界",
   "Chinese refined pieces join without spaces"
 )
@@ -252,6 +261,26 @@ check(
 check(
   !RimeFlowVoicePackageManager.isSafeBasename("../escape"),
   "unsafe model chunk basename is rejected"
+)
+expectFailure("model release rejects chunk count mismatch") {
+  let release = RimeFlowVoiceModelRelease(
+    version: 1,
+    size: 12,
+    sha256: String(repeating: "a", count: 64),
+    chunkSize: 4,
+    chunks: ["localx.chunk000", "localx.chunk001"],
+    notesZh: nil,
+    notesEn: nil
+  )
+  try release.validate()
+}
+check(
+  RimeFlowVoicePackageManager.estimatedRequiredDiskSpace(
+    existingBytes: 10,
+    downloadBytes: 20,
+    reserveBytes: 5
+  ) == 55,
+  "disk space estimate covers existing data, two download copies, and reserve"
 )
 
 let validRuntimeAsset = RimeFlowVoiceRuntimeAsset(
