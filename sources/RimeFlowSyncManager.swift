@@ -14,10 +14,11 @@ struct RimeFlowSyncSnapshot {
   let history: [RimeFlowClipboardHistoryItem]
   let lastError: String?
   let isWebSocketConnected: Bool
+  let directPeerCount: Int
 
   var isConfigured: Bool {
     guard let status else { return false }
-    return status.deviceID != nil && !status.serverURL.isEmpty && !status.groupID.isEmpty
+    return status.deviceID != nil && !status.groupID.isEmpty
   }
 
   var statusSummary: String {
@@ -33,13 +34,23 @@ struct RimeFlowSyncSnapshot {
     if !isConfigured {
       return "未配对"
     }
-    if isWebSocketConnected || status.phase == "ready" {
-      return "已连接（\(status.peerCount) 台设备）"
+    if !status.syncClipboard {
+      return "同步已关闭"
     }
-    if status.phase == "connecting" {
-      return "连接中…"
+    if directPeerCount > 0 {
+      return "局域网直连（\(directPeerCount) 台设备）"
     }
-    return "未连接"
+    let hasRelay = !status.serverURL.isEmpty
+    if hasRelay && (isWebSocketConnected || status.phase == "ready") {
+      return "已通过自建中继（\(status.peerCount) 台设备）"
+    }
+    if hasRelay && status.phase == "connecting" {
+      return "正在连接自建中继…"
+    }
+    if !hasRelay {
+      return "等待同一 Wi-Fi 下的设备"
+    }
+    return "等待局域网直连或自建中继"
   }
 }
 
@@ -88,8 +99,12 @@ final class RimeFlowSyncManager: NSObject {
   private var reconnectWorkItem: DispatchWorkItem?
   private var clipboardTimer: DispatchSourceTimer?
   private var pingTimer: DispatchSourceTimer?
+  private var directPollTimer: DispatchSourceTimer?
   private var isStarted = false
   private var isWebSocketConnected = false
+  private var isDirectRunning = false
+  private var directPeerIDs: Set<String> = []
+  private var lastSentRosterJSON: String?
   private var lastObservedChangeCount: Int = -1
   private var suppressedChangeCounts: Set<Int> = []
   private var history: [RimeFlowClipboardHistoryItem] = []
@@ -101,7 +116,8 @@ final class RimeFlowSyncManager: NSObject {
     peers: [],
     history: [],
     lastError: nil,
-    isWebSocketConnected: false
+    isWebSocketConnected: false,
+    directPeerCount: 0
   )
 
   var onIncomingClipboard: ((RimeFlowIncomingClipboard) -> Void)?
@@ -135,13 +151,18 @@ final class RimeFlowSyncManager: NSObject {
       guard let client = self.client,
             let status = try? client.status(),
             status.deviceID != nil,
-            !status.serverURL.isEmpty,
             !status.groupID.isEmpty,
             !status.fatalAuthError else {
         self.publishSnapshotLocked()
         return
       }
-      self.connectWebSocketLocked()
+      if status.syncClipboard {
+        if !status.serverURL.isEmpty {
+          self.syncGroupRosterIfOwnerLocked(client)
+          self.connectWebSocketLocked()
+        }
+        self.ensureDirectStartedLocked(client)
+      }
       self.publishSnapshotLocked()
     }
   }
@@ -153,10 +174,16 @@ final class RimeFlowSyncManager: NSObject {
       if self.isStarted && self.webSocketTask == nil {
         if let status = try? self.client?.status(),
            status.deviceID != nil,
-           !status.serverURL.isEmpty,
            !status.groupID.isEmpty,
-           !status.fatalAuthError {
-          self.connectWebSocketLocked()
+           !status.fatalAuthError,
+           status.syncClipboard {
+          if let client = self.client {
+            self.syncGroupRosterIfOwnerLocked(client)
+            self.ensureDirectStartedLocked(client)
+            if !status.serverURL.isEmpty {
+              self.connectWebSocketLocked()
+            }
+          }
         }
       }
       self.publishSnapshotLocked()
@@ -169,6 +196,7 @@ final class RimeFlowSyncManager: NSObject {
       self.isStarted = false
       self.stopClipboardPollingLocked()
       self.stopPingTimerLocked()
+      self.stopDirectLocked(self.client)
       self.reconnectWorkItem?.cancel()
       self.reconnectWorkItem = nil
       self.closeWebSocketLocked(code: .goingAway)
@@ -187,7 +215,20 @@ final class RimeFlowSyncManager: NSObject {
       self.closeWebSocketLocked(code: .goingAway)
       self.isStarted = true
       self.startClipboardPollingLocked()
-      self.connectWebSocketLocked()
+      guard let client = self.client,
+            let status = try? client.status(),
+            status.syncClipboard,
+            status.deviceID != nil,
+            !status.groupID.isEmpty,
+            !status.fatalAuthError else {
+        self.publishSnapshotLocked()
+        return
+      }
+      if !status.serverURL.isEmpty {
+        self.syncGroupRosterIfOwnerLocked(client)
+        self.connectWebSocketLocked()
+      }
+      self.ensureDirectStartedLocked(client)
       self.publishSnapshotLocked()
     }
   }
@@ -199,6 +240,26 @@ final class RimeFlowSyncManager: NSObject {
         let client = try self.requireClientLocked()
         let updated = try client.setOptions(syncClipboard: syncClipboard, autoWrite: autoWrite)
         try self.persistStateLocked(client)
+        if syncClipboard == false {
+          self.reconnectWorkItem?.cancel()
+          self.reconnectWorkItem = nil
+          self.closeWebSocketLocked(code: .goingAway)
+          self.stopDirectLocked(client)
+          _ = try? client.stop()
+          self.isWebSocketConnected = false
+        } else if syncClipboard == true,
+                  self.isStarted,
+                  self.webSocketTask == nil,
+                  updated.deviceID != nil,
+                  !updated.groupID.isEmpty,
+                  !updated.fatalAuthError,
+                  updated.syncClipboard {
+          if !updated.serverURL.isEmpty {
+            self.syncGroupRosterIfOwnerLocked(client)
+            self.connectWebSocketLocked()
+          }
+          self.ensureDirectStartedLocked(client)
+        }
         self.publishSnapshotLocked()
         self.deliver(completion, .success(updated))
       } catch {
@@ -274,7 +335,8 @@ final class RimeFlowSyncManager: NSObject {
         try self.persistStateLocked(client)
         let uri = RimeFlowParsedInviteURI.buildURI(serverURL: effectiveServer, invite: invite)
         self.lastError = nil
-        if self.isStarted && self.webSocketTask == nil {
+        if self.isStarted && self.webSocketTask == nil,
+           (try? client.status().syncClipboard) == true {
           self.connectWebSocketLocked()
         }
         self.publishSnapshotLocked()
@@ -324,7 +386,8 @@ final class RimeFlowSyncManager: NSObject {
         }
         let peers = try self.refreshPeersLocked(client)
         try self.persistStateLocked(client)
-        if self.isStarted && self.webSocketTask == nil {
+        if self.isStarted && self.webSocketTask == nil,
+           (try? client.status().syncClipboard) == true {
           self.connectWebSocketLocked()
         }
         self.lastError = nil
@@ -390,7 +453,11 @@ final class RimeFlowSyncManager: NSObject {
           self.isStarted = true
           self.lastObservedChangeCount = self.clipboard.currentChangeCount()
           self.startClipboardPollingLocked()
-          self.connectWebSocketLocked()
+          let status = try? client.status()
+          if status?.syncClipboard == true, status?.serverURL.isEmpty == false {
+            self.connectWebSocketLocked()
+          }
+          self.ensureDirectStartedLocked(client)
           self.lastError = nil
           self.publishSnapshotLocked()
         }
@@ -401,12 +468,175 @@ final class RimeFlowSyncManager: NSObject {
     }
   }
 
+  func createLanInvite(
+    displayName: String = Host.current().localizedName ?? ProcessInfo.processInfo.hostName,
+    completion: @escaping (Result<(uri: String, publicKey: String), Error>) -> Void
+  ) {
+    workerQueue.async { [weak self] in
+      guard let self else { return }
+      do {
+        let client = try self.requireClientLocked()
+        let now = Self.nowUnixMs()
+        let status = try client.status()
+        var publicKey = ""
+        if status.deviceID == nil || status.groupID.isEmpty || status.fatalAuthError {
+          let (identityJSON, generatedPublicKey) = try client.library.generateIdentityJSON(
+            displayName: displayName,
+            platform: "macos"
+          )
+          _ = try client.initLocalOwner(identityJSON: identityJSON, nowUnixMs: now)
+          publicKey = generatedPublicKey
+        } else if !status.isOwner {
+          throw RimeFlowSyncError.coreError("owner_only")
+        } else {
+          publicKey = (try? client.exportPeers())?
+            .first(where: { $0.deviceID == status.deviceID })?
+            .ed25519PublicKey ?? ""
+        }
+        let (_, uri) = try client.createLanInvite(nowUnixMs: now, ttlMs: 0)
+        try self.persistStateLocked(client)
+        self.ensureStartedForPairingLocked()
+        if (try? client.status().syncClipboard) == true {
+          self.ensureDirectStartedLocked(client)
+        }
+        self.lastError = nil
+        self.publishSnapshotLocked()
+        self.deliver(completion, .success((uri, publicKey)))
+      } catch {
+        self.lastError = error.localizedDescription
+        self.publishSnapshotLocked()
+        self.deliver(completion, .failure(error))
+      }
+    }
+  }
+
+  func acceptLanInvite(
+    inviteURI: String,
+    displayName: String = Host.current().localizedName ?? ProcessInfo.processInfo.hostName,
+    completion: @escaping (Result<(joinURI: String, publicKey: String), Error>) -> Void
+  ) {
+    workerQueue.async { [weak self] in
+      guard let self else { return }
+      do {
+        let client = try self.requireClientLocked()
+        let status = try client.status()
+        if status.deviceID != nil && !status.groupID.isEmpty {
+          throw RimeFlowSyncError.coreError("invalid_state")
+        }
+        let (identityJSON, generatedPublicKey) = try client.library.generateIdentityJSON(
+          displayName: displayName,
+          platform: "macos"
+        )
+        let (_, joinURI, publicKey) = try client.acceptLanInvite(
+          identityJSON: identityJSON,
+          inviteURI: inviteURI,
+          nowUnixMs: Self.nowUnixMs()
+        )
+        try self.persistStateLocked(client)
+        self.ensureStartedForPairingLocked()
+        self.lastError = nil
+        self.publishSnapshotLocked()
+        self.deliver(
+          completion,
+          .success((joinURI, publicKey.isEmpty ? generatedPublicKey : publicKey))
+        )
+      } catch {
+        self.lastError = error.localizedDescription
+        self.publishSnapshotLocked()
+        self.deliver(completion, .failure(error))
+      }
+    }
+  }
+
+  func inspectLanJoin(
+    joinURI: String,
+    completion: @escaping (Result<RimeFlowLanJoinInfo, Error>) -> Void
+  ) {
+    workerQueue.async { [weak self] in
+      guard let self else { return }
+      do {
+        let client = try self.requireClientLocked()
+        let info = try client.inspectLanJoin(joinURI: joinURI)
+        self.deliver(completion, .success(info))
+      } catch {
+        self.deliver(completion, .failure(error))
+      }
+    }
+  }
+
+  func confirmLanJoin(
+    joinURI: String,
+    completion: @escaping (Result<(uri: String, peers: [RimeFlowPeerDevice]), Error>) -> Void
+  ) {
+    workerQueue.async { [weak self] in
+      guard let self else { return }
+      do {
+        let client = try self.requireClientLocked()
+        let (uri, peers) = try client.confirmLanJoin(
+          joinURI: joinURI,
+          nowUnixMs: Self.nowUnixMs()
+        )
+        try self.persistStateLocked(client)
+        self.ensureStartedForPairingLocked()
+        let syncEnabled = (try? client.status().syncClipboard) == true
+        if self.isDirectRunning {
+          self.stopDirectLocked(client)
+        }
+        if syncEnabled {
+          self.ensureDirectStartedLocked(client)
+        }
+        self.lastError = nil
+        self.publishSnapshotLocked()
+        self.deliver(completion, .success((uri, peers)))
+      } catch {
+        self.lastError = error.localizedDescription
+        self.publishSnapshotLocked()
+        self.deliver(completion, .failure(error))
+      }
+    }
+  }
+
+  func finishLanJoin(
+    confirmURI: String,
+    completion: @escaping (Result<[RimeFlowPeerDevice], Error>) -> Void
+  ) {
+    workerQueue.async { [weak self] in
+      guard let self else { return }
+      do {
+        let client = try self.requireClientLocked()
+        let peers = try client.finishLanJoin(
+          confirmURI: confirmURI,
+          nowUnixMs: Self.nowUnixMs()
+        )
+        try self.persistStateLocked(client)
+        self.ensureStartedForPairingLocked()
+        if (try? client.status().syncClipboard) == true {
+          self.ensureDirectStartedLocked(client)
+        }
+        self.lastError = nil
+        self.publishSnapshotLocked()
+        self.deliver(completion, .success(peers))
+      } catch {
+        self.lastError = error.localizedDescription
+        self.publishSnapshotLocked()
+        self.deliver(completion, .failure(error))
+      }
+    }
+  }
+
   func refreshDevices(completion: ((Result<[RimeFlowPeerDevice], Error>) -> Void)? = nil) {
     workerQueue.async { [weak self] in
       guard let self else { return }
       do {
         let client = try self.requireClientLocked()
-        let peers = try self.refreshPeersLocked(client)
+        let status = try client.status()
+        let peers: [RimeFlowPeerDevice]
+        if status.serverURL.isEmpty {
+          peers = (try? client.exportPeers()) ?? []
+          cachedPeers = peers
+        } else {
+          peers = try self.refreshPeersLocked(client)
+        }
         try self.persistStateLocked(client)
         self.publishSnapshotLocked()
         self.deliver(completion, .success(peers))
@@ -445,6 +675,8 @@ final class RimeFlowSyncManager: NSObject {
     workerQueue.async { [weak self] in
       guard let self else { return }
       do {
+        self.stopDirectLocked(self.client)
+        self.lastSentRosterJSON = nil
         self.closeWebSocketLocked(code: .goingAway)
         self.reconnectWorkItem?.cancel()
         self.reconnectWorkItem = nil
@@ -507,6 +739,13 @@ final class RimeFlowSyncManager: NSObject {
     return client
   }
 
+  private func ensureStartedForPairingLocked() {
+    guard !isStarted else { return }
+    isStarted = true
+    lastObservedChangeCount = clipboard.currentChangeCount()
+    startClipboardPollingLocked()
+  }
+
   private func persistStateLocked(_ client: RimeFlowClientHandle) throws {
     let stateJSON = try client.exportStateJSON()
     try stateStore.saveStateJSON(stateJSON)
@@ -521,11 +760,15 @@ final class RimeFlowSyncManager: NSObject {
     }
     let peers = try client.applyDevices(status: status, body: body)
     cachedPeers = peers
+    syncGroupRosterIfOwnerLocked(client)
     return peers
   }
 
   private func connectWebSocketLocked() {
     guard isStarted, let client else { return }
+    guard let status = try? client.status(), !status.serverURL.isEmpty else {
+      return
+    }
     reconnectWorkItem?.cancel()
     reconnectWorkItem = nil
     closeWebSocketLocked(code: .goingAway)
@@ -608,7 +851,10 @@ final class RimeFlowSyncManager: NSObject {
       }
       var shouldPersist = false
       if let previousStatus, let currentStatus,
-         currentStatus.cursor != previousStatus.cursor || currentStatus.groupEpoch != previousStatus.groupEpoch {
+         currentStatus.cursor != previousStatus.cursor
+           || currentStatus.groupEpoch != previousStatus.groupEpoch
+           || currentStatus.hasRoster != previousStatus.hasRoster
+           || currentStatus.rosterConflict != previousStatus.rosterConflict {
         shouldPersist = true
       }
       for action in actions {
@@ -655,6 +901,10 @@ final class RimeFlowSyncManager: NSObject {
       if shouldPersist {
         try? persistStateLocked(client)
       }
+      if becameReady {
+        syncGroupRosterIfOwnerLocked(client)
+      }
+      ensureDirectStartedLocked(client)
       publishSnapshotLocked()
       if becameReady {
         flushOutboxLocked(client)
@@ -757,6 +1007,19 @@ final class RimeFlowSyncManager: NSObject {
     }
     let sourceApp = clipboard.frontmostBundleIdentifier()
     do {
+      let direct = try client.directDispatchClipboard(
+        text: text,
+        nowUnixMs: Self.nowUnixMs(),
+        sourceApp: sourceApp
+      )
+      if direct.handled {
+        try? persistStateLocked(client)
+        if status.serverURL.isEmpty == false {
+          flushOutboxLocked(client)
+        }
+        publishSnapshotLocked()
+        return
+      }
       let queued = try client.queueClipboardSend(
         text: text,
         nowUnixMs: Self.nowUnixMs(),
@@ -766,8 +1029,12 @@ final class RimeFlowSyncManager: NSObject {
         return
       }
       try? persistStateLocked(client)
-      flushOutboxLocked(client)
+      if status.serverURL.isEmpty == false {
+        flushOutboxLocked(client)
+      }
     } catch RimeFlowSyncError.coreError("no_active_peers") {
+      return
+    } catch RimeFlowSyncError.coreError("sync_disabled") {
       return
     } catch RimeFlowSyncError.coreError("not_configured") {
       return
@@ -885,6 +1152,7 @@ final class RimeFlowSyncManager: NSObject {
       _ = try client.applyAck(status: ackStatus, body: ackBody)
     }
     try persistStateLocked(client)
+    ensureDirectStartedLocked(client)
     return batch.clipboards
   }
 
@@ -934,6 +1202,146 @@ final class RimeFlowSyncManager: NSObject {
     }
   }
 
+  private func syncGroupRosterIfOwnerLocked(_ client: RimeFlowClientHandle) {
+    guard let status = try? client.status(),
+          status.isOwner,
+          !status.rosterConflict,
+          status.deviceID != nil,
+          !status.groupID.isEmpty,
+          !status.serverURL.isEmpty else {
+      return
+    }
+    let now = Self.nowUnixMs()
+    let rosterJSON: String
+    do {
+      guard let issued = try client.issueGroupRoster(nowUnixMs: now) else {
+        return
+      }
+      rosterJSON = issued
+    } catch {
+      return
+    }
+    try? persistStateLocked(client)
+    guard rosterJSON != lastSentRosterJSON else {
+      return
+    }
+    do {
+      let requests = try client.prepareGroupRosterSend(rosterJSON: rosterJSON, nowUnixMs: now)
+      var sentAll = true
+      for request in requests {
+        do {
+          let (statusCode, body) = try executeHTTPSync(request)
+          if !(200..<300).contains(statusCode) {
+            sentAll = false
+            recordHTTPStatusIfFatalLocked(status: statusCode, body: body)
+          }
+        } catch {
+          sentAll = false
+        }
+      }
+      if sentAll {
+        lastSentRosterJSON = rosterJSON
+      }
+    } catch {
+      // 名单会在下次刷新设备后重试。
+    }
+  }
+
+  private func ensureDirectStartedLocked(_ client: RimeFlowClientHandle) {
+    guard isStarted, !isDirectRunning else {
+      return
+    }
+    guard let status = try? client.status(),
+          status.syncClipboard,
+          !status.fatalAuthError,
+          status.deviceID != nil,
+          !status.groupID.isEmpty,
+          status.hasRoster,
+          !status.rosterConflict else {
+      return
+    }
+    do {
+      let direct = try client.directStart()
+      isDirectRunning = true
+      directPeerIDs = Set(direct.connected)
+      startDirectPollTimerLocked()
+    } catch {
+      let message = error.localizedDescription
+      if !message.contains("roster_missing")
+        && !message.contains("sync_disabled")
+        && !message.contains("missing_") {
+        lastError = message
+      }
+    }
+  }
+
+  private func stopDirectLocked(_ client: RimeFlowClientHandle?) {
+    stopDirectPollTimerLocked()
+    if isDirectRunning {
+      _ = try? client?.directStop()
+      isDirectRunning = false
+    }
+    directPeerIDs = []
+  }
+
+  private func startDirectPollTimerLocked() {
+    stopDirectPollTimerLocked()
+    let timer = DispatchSource.makeTimerSource(queue: workerQueue)
+    timer.schedule(deadline: .now() + 0.12, repeating: 0.12)
+    timer.setEventHandler { [weak self] in
+      self?.pollDirectEventsLocked()
+    }
+    timer.resume()
+    directPollTimer = timer
+  }
+
+  private func stopDirectPollTimerLocked() {
+    directPollTimer?.cancel()
+    directPollTimer = nil
+  }
+
+  private func pollDirectEventsLocked() {
+    guard let client else { return }
+    guard let events = try? client.directPollEvents() else { return }
+    var changed = false
+    for event in events {
+      switch event["type"] as? String {
+      case "clipboard":
+        guard let itemObject = event["item"],
+              let data = try? JSONSerialization.data(withJSONObject: itemObject),
+              let item = try? JSONDecoder().decode(RimeFlowIncomingClipboard.self, from: data) else {
+          continue
+        }
+        handleIncomingClipboardLocked(item, client: client)
+        changed = true
+      case "peer_connected":
+        if let deviceID = event["device_id"] as? String {
+          directPeerIDs.insert(deviceID)
+          changed = true
+        }
+      case "peer_disconnected":
+        if let deviceID = event["device_id"] as? String {
+          directPeerIDs.remove(deviceID)
+          changed = true
+        }
+      case "roster_updated":
+        changed = true
+      case "direct_error":
+        if let code = event["code"] as? String,
+           code != "io_error", code != "tls_error" {
+          lastError = "直连错误: \(code)"
+          changed = true
+        }
+      default:
+        break
+      }
+    }
+    if changed {
+      try? persistStateLocked(client)
+      publishSnapshotLocked()
+    }
+  }
+
   private func publishSnapshotLocked() {
     let currentStatus = try? client?.status()
     let snap = RimeFlowSyncSnapshot(
@@ -942,7 +1350,8 @@ final class RimeFlowSyncManager: NSObject {
       peers: cachedPeers,
       history: history,
       lastError: lastError,
-      isWebSocketConnected: isWebSocketConnected
+      isWebSocketConnected: isWebSocketConnected,
+      directPeerCount: directPeerIDs.count
     )
     snapshotLock.lock()
     cachedSnapshot = snap

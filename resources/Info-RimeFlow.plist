@@ -101,6 +101,8 @@
 	<false/>
 	<key>LSUIElement</key>
 	<true/>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>RimeFlow uses the local network to sync clipboard text directly with your paired devices on the same Wi-Fi.</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>Based on Squirrel by RIME Developers. RimeFlow contributors retain upstream notices.</string>
 	<key>NSPrincipalClass</key>

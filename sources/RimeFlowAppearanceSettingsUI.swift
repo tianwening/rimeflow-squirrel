@@ -121,11 +121,7 @@ final class RimeFlowAppearanceSettingsPage: NSObject, RimeFlowSettingsPage, NSTe
     modeControl.action = #selector(appearanceChanged(_:))
     root.addSubview(modeControl)
 
-    scrollView.borderType = .noBorder
-    scrollView.drawsBackground = false
-    scrollView.hasVerticalScroller = true
-    scrollView.autohidesScrollers = true
-    scrollView.documentView = document
+    rimeFlowConfigureSettingsScrollView(scrollView, document: document)
     root.addSubview(scrollView)
 
     openDirectoryButton.bezelStyle = .rounded
@@ -164,7 +160,7 @@ final class RimeFlowAppearanceSettingsPage: NSObject, RimeFlowSettingsPage, NSTe
     let width = root.bounds.width
     let height = root.bounds.height
     let margin = RimeFlowSettingsStyle.pageMargin
-    let scrollerGutter: CGFloat = 16
+    let scrollerGutter = RimeFlowSettingsStyle.scrollerGutter
     let contentWidth = max(320, width - margin * 2 - scrollerGutter)
 
     updateHeader(width: width, margin: margin)

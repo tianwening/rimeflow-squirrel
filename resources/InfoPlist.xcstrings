@@ -1,146 +1,170 @@
 {
-  "sourceLanguage" : "en",
-  "strings" : {
-    "CFBundleDisplayName" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Squirrel"
+  "sourceLanguage": "en",
+  "strings": {
+    "CFBundleDisplayName": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Squirrel"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "鼠须管"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "鼠须管"
           }
         },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "鼠鬚管"
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "鼠鬚管"
           }
         }
       }
     },
-    "CFBundleName" : {
-      "comment" : "Bundle name",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Squirrel"
+    "CFBundleName": {
+      "comment": "Bundle name",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Squirrel"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "鼠须管"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "鼠须管"
           }
         },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "鼠鬚管"
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "鼠鬚管"
           }
         }
       }
     },
-    "im.rime.inputmethod.Squirrel" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Squirrel"
+    "im.rime.inputmethod.Squirrel": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Squirrel"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "鼠须管"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "鼠须管"
           }
         },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "鼠鬚管"
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "鼠鬚管"
           }
         }
       }
     },
-    "im.rime.inputmethod.Squirrel.Hans" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Squirrel - Simplified"
+    "im.rime.inputmethod.Squirrel.Hans": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Squirrel - Simplified"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "鼠须管"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "鼠须管"
           }
         },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "鼠须管"
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "鼠须管"
           }
         }
       }
     },
-    "im.rime.inputmethod.Squirrel.Hant" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Squirrel - Traditional"
+    "im.rime.inputmethod.Squirrel.Hant": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Squirrel - Traditional"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "鼠鬚管"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "鼠鬚管"
           }
         },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "鼠鬚管"
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "鼠鬚管"
           }
         }
       }
     },
-    "NSHumanReadableCopyright" : {
-      "comment" : "Localized versions of Info.plist keys",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Copyleft, RIME Developers"
+    "NSHumanReadableCopyright": {
+      "comment": "Localized versions of Info.plist keys",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copyleft, RIME Developers"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "式恕堂 版权所无"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "式恕堂 版权所无"
           }
         },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "式恕堂 版權所無"
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "式恕堂 版權所無"
+          }
+        }
+      }
+    },
+    "NSLocalNetworkUsageDescription": {
+      "comment": "Local network privacy prompt shown when LAN direct sync is first used.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "RimeFlow uses the local network to sync clipboard text directly with your paired devices on the same Wi-Fi."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "RimeFlow 使用本地网络与同一 Wi-Fi 下已配对的设备直接同步剪贴板文本。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "RimeFlow 使用本機網路與同一 Wi-Fi 下已配對的裝置直接同步剪貼簿文字。"
           }
         }
       }
     }
   },
-  "version" : "1.0"
+  "version": "1.0"
 }

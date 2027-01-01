@@ -14,6 +14,7 @@ enum RimeFlowSettingsStyle {
   static let frameAutosaveName = "RimeFlowSettingsWindow.v2"
   static let sidebarWidth: CGFloat = 200
   static let pageMargin: CGFloat = 24
+  static let scrollerGutter: CGFloat = 16
 
   static let accent = NSColor(
     name: nil,
@@ -35,16 +36,16 @@ enum RimeFlowSettingsStyle {
     name: nil,
     dynamicProvider: { appearance in
       isDark(appearance)
-        ? NSColor(srgbRed: 0.094, green: 0.102, blue: 0.125, alpha: 1)
-        : NSColor(srgbRed: 0.965, green: 0.969, blue: 0.98, alpha: 1)
+        ? NSColor(srgbRed: 0.078, green: 0.086, blue: 0.106, alpha: 1)
+        : NSColor(srgbRed: 0.941, green: 0.949, blue: 0.965, alpha: 1)
     }
   )
   static let pageBackground = NSColor(
     name: nil,
     dynamicProvider: { appearance in
       isDark(appearance)
-        ? NSColor(srgbRed: 0.11, green: 0.118, blue: 0.145, alpha: 1)
-        : .white
+        ? NSColor(srgbRed: 0.105, green: 0.114, blue: 0.137, alpha: 1)
+        : NSColor(srgbRed: 0.973, green: 0.976, blue: 0.984, alpha: 1)
     }
   )
   static let cardBackground = NSColor(
@@ -124,9 +125,23 @@ final class RimeFlowSettingsCardView: NSView {
   var cornerRadius: CGFloat = 10 {
     didSet { needsDisplay = true }
   }
+  var fillColor: NSColor = RimeFlowSettingsStyle.cardBackground {
+    didSet { needsDisplay = true }
+  }
+  var borderColor: NSColor? = RimeFlowSettingsStyle.hairline {
+    didSet { needsDisplay = true }
+  }
+  var borderWidth: CGFloat = 1 {
+    didSet { needsDisplay = true }
+  }
 
   override var isFlipped: Bool {
     true
+  }
+
+  override func viewDidChangeEffectiveAppearance() {
+    super.viewDidChangeEffectiveAppearance()
+    needsDisplay = true
   }
 
   override func draw(_ dirtyRect: NSRect) {
@@ -135,11 +150,131 @@ final class RimeFlowSettingsCardView: NSView {
       xRadius: cornerRadius,
       yRadius: cornerRadius
     )
-    RimeFlowSettingsStyle.cardBackground.setFill()
+    fillColor.setFill()
     path.fill()
-    RimeFlowSettingsStyle.hairline.setStroke()
-    path.lineWidth = 1
-    path.stroke()
+    if let borderColor, borderWidth > 0 {
+      borderColor.setStroke()
+      path.lineWidth = borderWidth
+      path.stroke()
+    }
+  }
+}
+
+final class RimeFlowSettingsBadgeView: NSView {
+  private let label = NSTextField(labelWithString: "")
+  private var tint = RimeFlowSettingsStyle.accent
+  private var fillColor: NSColor?
+  private var fontSize: CGFloat = 10.5
+
+  override var isFlipped: Bool {
+    true
+  }
+
+  init(
+    title: String,
+    tint: NSColor = RimeFlowSettingsStyle.accent,
+    fillColor: NSColor? = nil,
+    fontSize: CGFloat = 10.5
+  ) {
+    self.tint = tint
+    self.fillColor = fillColor
+    self.fontSize = fontSize
+    super.init(frame: .zero)
+    label.alignment = .center
+    label.lineBreakMode = .byTruncatingTail
+    addSubview(label)
+    update(title: title, tint: tint, fillColor: fillColor)
+  }
+
+  required init?(coder: NSCoder) {
+    fatalError("init(coder:) has not been implemented")
+  }
+
+  static func fittingWidth(for title: String, fontSize: CGFloat = 10.5) -> CGFloat {
+    let font = NSFont.systemFont(ofSize: fontSize, weight: .semibold)
+    let width = (title as NSString).size(withAttributes: [.font: font]).width
+    return ceil(width) + 24
+  }
+
+  func update(title: String, tint: NSColor, fillColor: NSColor? = nil) {
+    self.tint = tint
+    self.fillColor = fillColor
+    label.stringValue = title
+    label.font = NSFont.systemFont(ofSize: fontSize, weight: .semibold)
+    label.textColor = tint
+    needsDisplay = true
+  }
+
+  override func layout() {
+    super.layout()
+    label.frame = NSRect(
+      x: 8,
+      y: max(0, (bounds.height - ceil(fontSize * 1.35)) / 2),
+      width: max(0, bounds.width - 16),
+      height: ceil(fontSize * 1.35)
+    )
+  }
+
+  override func viewDidChangeEffectiveAppearance() {
+    super.viewDidChangeEffectiveAppearance()
+    needsDisplay = true
+  }
+
+  override func draw(_ dirtyRect: NSRect) {
+    let radius = min(bounds.height / 2, 10)
+    let path = NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius)
+    (fillColor ?? tint.withAlphaComponent(0.12)).setFill()
+    path.fill()
+  }
+}
+
+final class RimeFlowSettingsIconView: NSView {
+  private let imageView = NSImageView(frame: .zero)
+  private let tint: NSColor
+
+  override var isFlipped: Bool {
+    true
+  }
+
+  init(
+    symbolName: String,
+    tint: NSColor,
+    pointSize: CGFloat = 16,
+    weight: NSFont.Weight = .semibold
+  ) {
+    self.tint = tint
+    super.init(frame: .zero)
+    let configuration = NSImage.SymbolConfiguration(pointSize: pointSize, weight: weight)
+    imageView.image = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)?
+      .withSymbolConfiguration(configuration)
+    imageView.contentTintColor = tint
+    imageView.imageAlignment = .alignCenter
+    imageView.imageScaling = .scaleNone
+    addSubview(imageView)
+  }
+
+  required init?(coder: NSCoder) {
+    fatalError("init(coder:) has not been implemented")
+  }
+
+  override func layout() {
+    super.layout()
+    imageView.frame = bounds
+  }
+
+  override func viewDidChangeEffectiveAppearance() {
+    super.viewDidChangeEffectiveAppearance()
+    needsDisplay = true
+  }
+
+  override func draw(_ dirtyRect: NSRect) {
+    let path = NSBezierPath(
+      roundedRect: bounds,
+      xRadius: min(10, bounds.width * 0.28),
+      yRadius: min(10, bounds.width * 0.28)
+    )
+    tint.withAlphaComponent(0.13).setFill()
+    path.fill()
   }
 }
 
@@ -561,21 +696,21 @@ final class RimeFlowSettingsWindowController: NSObject, NSWindowDelegate {
   }
 
   private func positionWindowIfNeeded() {
+    guard let screen = rimeFlowSettingsBuiltInScreen() else {
+      return
+    }
     if hasPositionedWindow {
-      if !NSScreen.screens.contains(where: { $0.visibleFrame.intersects(window.frame) }),
-         let screen = rimeFlowSettingsBuiltInScreen() {
+      if !screen.visibleFrame.contains(window.frame) {
         center(window, on: screen)
       }
       return
     }
     hasPositionedWindow = true
     if window.setFrameUsingName(RimeFlowSettingsStyle.frameAutosaveName),
-       NSScreen.screens.contains(where: { $0.visibleFrame.intersects(window.frame) }) {
+       screen.visibleFrame.contains(window.frame) {
       return
     }
-    if let screen = rimeFlowSettingsBuiltInScreen() {
-      center(window, on: screen)
-    }
+    center(window, on: screen)
   }
 
   private func center(_ window: NSWindow, on screen: NSScreen) {
@@ -637,6 +772,42 @@ func rimeFlowSettingsWrappingLabel(
   label.font = NSFont.systemFont(ofSize: size)
   label.textColor = color
   return label
+}
+
+func rimeFlowSettingsWrappedHeight(
+  _ text: String,
+  width: CGFloat,
+  font: NSFont,
+  lineSpacing: CGFloat = 2
+) -> CGFloat {
+  guard width > 0, !text.isEmpty else {
+    return 0
+  }
+  let paragraph = NSMutableParagraphStyle()
+  paragraph.lineBreakMode = .byWordWrapping
+  paragraph.lineSpacing = lineSpacing
+  let bounds = (text as NSString).boundingRect(
+    with: NSSize(width: width, height: .greatestFiniteMagnitude),
+    options: [.usesLineFragmentOrigin, .usesFontLeading],
+    attributes: [
+      .font: font,
+      .paragraphStyle: paragraph,
+    ],
+    context: nil
+  )
+  return ceil(bounds.height)
+}
+
+func rimeFlowConfigureSettingsScrollView(
+  _ scrollView: NSScrollView,
+  document: NSView
+) {
+  scrollView.borderType = .noBorder
+  scrollView.drawsBackground = false
+  scrollView.hasVerticalScroller = true
+  scrollView.hasHorizontalScroller = false
+  scrollView.autohidesScrollers = true
+  scrollView.documentView = document
 }
 
 extension RimeFlowSettingsCardView {

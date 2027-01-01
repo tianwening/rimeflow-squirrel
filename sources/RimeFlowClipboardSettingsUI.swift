@@ -27,7 +27,7 @@ final class RimeFlowClipboardSettingsPage: NSObject, RimeFlowSettingsPage, NSSea
   private let autoWriteSwitch = NSSwitch(frame: .zero)
   private let syncTitle = rimeFlowSettingsLabel("启用剪贴板同步", size: 13, weight: .medium)
   private let syncDetail = rimeFlowSettingsLabel(
-    "在其他已配对设备间同步剪贴板历史。",
+    "默认关闭；开启后才会在已配对设备间同步纯文本剪贴板。",
     size: 11.5,
     color: RimeFlowSettingsStyle.secondaryText
   )
@@ -38,7 +38,6 @@ final class RimeFlowClipboardSettingsPage: NSObject, RimeFlowSettingsPage, NSSea
     color: RimeFlowSettingsStyle.secondaryText
   )
   private let searchField = NSSearchField(frame: .zero)
-  private let clearSearchButton = NSButton(title: "清除搜索", target: nil, action: nil)
   private let historyScroll = NSScrollView(frame: .zero)
   private let historyDocument = RimeFlowSettingsFlippedView(frame: .zero)
   private let devicesScroll = NSScrollView(frame: .zero)
@@ -163,11 +162,6 @@ final class RimeFlowClipboardSettingsPage: NSObject, RimeFlowSettingsPage, NSSea
     searchField.target = self
     searchField.action = #selector(searchChanged)
     root.addSubview(searchField)
-    clearSearchButton.bezelStyle = .rounded
-    clearSearchButton.target = self
-    clearSearchButton.action = #selector(clearSearch)
-    clearSearchButton.isHidden = true
-    root.addSubview(clearSearchButton)
 
     configureScroll(historyScroll, document: historyDocument)
     configureScroll(devicesScroll, document: devicesDocument)
@@ -226,11 +220,7 @@ final class RimeFlowClipboardSettingsPage: NSObject, RimeFlowSettingsPage, NSSea
   }
 
   private func configureScroll(_ scroll: NSScrollView, document: NSView) {
-    scroll.borderType = .noBorder
-    scroll.drawsBackground = false
-    scroll.hasVerticalScroller = true
-    scroll.autohidesScrollers = true
-    scroll.documentView = document
+    rimeFlowConfigureSettingsScrollView(scroll, document: document)
   }
 
   private func layoutPage() {
@@ -251,7 +241,6 @@ final class RimeFlowClipboardSettingsPage: NSObject, RimeFlowSettingsPage, NSSea
     let historyMode = tab == .history
     controlsCard.isHidden = !historyMode
     searchField.isHidden = !historyMode
-    clearSearchButton.isHidden = !historyMode || normalizedQuery.isEmpty
     historyScroll.isHidden = !historyMode
     connectionCard.isHidden = !historyMode
     devicesActionCard.isHidden = historyMode
@@ -274,19 +263,18 @@ final class RimeFlowClipboardSettingsPage: NSObject, RimeFlowSettingsPage, NSSea
         height: 1
       )
 
-      searchField.frame = NSRect(x: margin, y: 264, width: contentWidth - 88, height: 28)
-      clearSearchButton.frame = NSRect(x: width - margin - 78, y: 263, width: 78, height: 30)
+      searchField.frame = NSRect(x: margin, y: 264, width: contentWidth, height: 30)
       connectionCard.frame = NSRect(x: margin, y: height - 72, width: contentWidth, height: 54)
       historyScroll.frame = NSRect(
         x: margin,
         y: 304,
-        width: contentWidth,
+        width: contentWidth + RimeFlowSettingsStyle.scrollerGutter,
         height: max(80, height - 304 - 84)
       )
       connectionLabel.frame = NSRect(x: 16, y: 9, width: contentWidth - 130, height: 18)
       errorLabel.frame = NSRect(x: 16, y: 29, width: contentWidth - 130, height: 16)
       reconnectButton.frame = NSRect(x: contentWidth - 102, y: 12, width: 86, height: 30)
-      rebuildHistory(width: max(220, historyScroll.contentSize.width))
+      rebuildHistory(width: documentWidth(for: historyScroll))
     } else {
       devicesActionCard.frame = NSRect(x: margin, y: 126, width: contentWidth, height: 116)
       deviceStatusLabel.frame = NSRect(x: 16, y: 14, width: contentWidth - 32, height: 18)
@@ -303,12 +291,21 @@ final class RimeFlowClipboardSettingsPage: NSObject, RimeFlowSettingsPage, NSSea
       devicesScroll.frame = NSRect(
         x: margin,
         y: 254,
-        width: contentWidth,
+        width: contentWidth + RimeFlowSettingsStyle.scrollerGutter,
         height: max(80, height - 254 - 72)
       )
       resetButton.frame = NSRect(x: margin, y: height - 50, width: 164, height: 30)
-      rebuildDevices(width: max(220, devicesScroll.contentSize.width))
+      rebuildDevices(width: documentWidth(for: devicesScroll))
     }
+  }
+
+  private func documentWidth(for scroll: NSScrollView) -> CGFloat {
+    let margin = RimeFlowSettingsStyle.pageMargin
+    let fallbackWidth = max(220, root.bounds.width - margin * 2)
+    guard scroll.frame.width > 0 else {
+      return fallbackWidth
+    }
+    return max(220, scroll.frame.width - RimeFlowSettingsStyle.scrollerGutter)
   }
 
   private var normalizedQuery: String {
@@ -319,8 +316,8 @@ final class RimeFlowClipboardSettingsPage: NSObject, RimeFlowSettingsPage, NSSea
     snapshot = RimeFlowSyncManager.shared.snapshot()
     let status = snapshot.status
     let coreAvailable = snapshot.isCoreAvailable
-    syncSwitch.state = (status?.syncClipboard ?? true) ? .on : .off
-    syncSwitch.isEnabled = coreAvailable && status != nil
+    syncSwitch.state = (status?.syncClipboard ?? false) ? .on : .off
+    syncSwitch.isEnabled = coreAvailable && status != nil && snapshot.isConfigured
     autoWriteSwitch.state = (status?.autoWrite ?? false) ? .on : .off
     autoWriteSwitch.isEnabled = coreAvailable && status != nil && (status?.syncClipboard == true)
     autoWriteDetail.stringValue = status?.syncClipboard == true
@@ -338,7 +335,7 @@ final class RimeFlowClipboardSettingsPage: NSObject, RimeFlowSettingsPage, NSSea
       errorLabel.stringValue = ""
       errorLabel.isHidden = true
     }
-    reconnectButton.isEnabled = coreAvailable && snapshot.isConfigured
+    reconnectButton.isEnabled = coreAvailable && snapshot.isConfigured && status?.syncClipboard == true
 
     addDeviceButton.isEnabled = coreAvailable
     joinDeviceButton.isEnabled = coreAvailable
@@ -348,7 +345,7 @@ final class RimeFlowClipboardSettingsPage: NSObject, RimeFlowSettingsPage, NSSea
       deviceStatusLabel.stringValue = snapshot.statusSummary
       let server = status?.serverURL ?? ""
       deviceDetailLabel.stringValue = server.isEmpty
-        ? "已在本机保存设备身份与成员证书。"
+        ? "局域网直连模式（未配置中继服务器）：设备通过同一 Wi-Fi 直连同步；撤销设备需先配置自建中继。"
         : "同步服务器：\(server)"
     } else {
       deviceStatusLabel.stringValue = coreAvailable ? "尚未加入设备组" : "同步核心未就绪"
@@ -358,9 +355,9 @@ final class RimeFlowClipboardSettingsPage: NSObject, RimeFlowSettingsPage, NSSea
     }
 
     filterHistory()
-    rebuildDevices(width: max(220, devicesScroll.contentSize.width))
+    rebuildDevices(width: documentWidth(for: devicesScroll))
     if tab == .history {
-      rebuildHistory(width: max(220, historyScroll.contentSize.width))
+      rebuildHistory(width: documentWidth(for: historyScroll))
     }
     lastWidth = 0
     lastHeight = 0
@@ -471,6 +468,7 @@ final class RimeFlowClipboardSettingsPage: NSObject, RimeFlowSettingsPage, NSSea
     guard !snapshot.peers.isEmpty else {
       return
     }
+    let relayConfigured = !(snapshot.status?.serverURL.isEmpty ?? true)
     for (index, peer) in snapshot.peers.enumerated() {
       let isSelf = !(selfDeviceID ?? "").isEmpty && peer.deviceID == selfDeviceID
       let row = RimeFlowSettingsCardView(frame: NSRect(
@@ -532,7 +530,7 @@ final class RimeFlowClipboardSettingsPage: NSObject, RimeFlowSettingsPage, NSSea
         protected.alignment = .right
         protected.frame = NSRect(x: width - 104, y: 30, width: 86, height: 16)
         row.addSubview(protected)
-      } else if peer.status == "active" {
+      } else if peer.status == "active", relayConfigured {
         let revoke = NSButton(
           title: "撤销",
           target: self,
@@ -543,6 +541,15 @@ final class RimeFlowClipboardSettingsPage: NSObject, RimeFlowSettingsPage, NSSea
         revoke.tag = index
         revoke.frame = NSRect(x: width - 90, y: 27, width: 72, height: 28)
         row.addSubview(revoke)
+      } else if peer.status == "active" {
+        let lanOnly = rimeFlowSettingsLabel(
+          "仅局域网",
+          size: 10.5,
+          color: RimeFlowSettingsStyle.secondaryText
+        )
+        lanOnly.alignment = .right
+        lanOnly.frame = NSRect(x: width - 104, y: 32, width: 86, height: 16)
+        row.addSubview(lanOnly)
       }
       devicesDocument.addSubview(row)
     }
@@ -565,17 +572,8 @@ final class RimeFlowClipboardSettingsPage: NSObject, RimeFlowSettingsPage, NSSea
 
   @objc private func searchChanged() {
     searchText = searchField.stringValue
-    clearSearchButton.isHidden = normalizedQuery.isEmpty
     filterHistory()
-    rebuildHistory(width: max(220, historyScroll.contentSize.width))
-  }
-
-  @objc private func clearSearch() {
-    searchField.stringValue = ""
-    searchText = ""
-    clearSearchButton.isHidden = true
-    filterHistory()
-    rebuildHistory(width: max(220, historyScroll.contentSize.width))
+    rebuildHistory(width: documentWidth(for: historyScroll))
   }
 
   @objc private func syncClipboardChanged() {

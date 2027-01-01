@@ -12,9 +12,10 @@ final class RimeFlowDictionarySettingsPage: NSObject, RimeFlowSettingsPage, NSSe
     size: 12.5,
     weight: .medium
   )
-  private let summaryDetail = rimeFlowSettingsLabel(
+  private let fixedSummary = rimeFlowSettingsLabel(
     "",
     size: 11.5,
+    weight: .medium,
     color: RimeFlowSettingsStyle.secondaryText
   )
   private let policyLabel: NSTextField = {
@@ -30,9 +31,22 @@ final class RimeFlowDictionarySettingsPage: NSObject, RimeFlowSettingsPage, NSSe
     color: RimeFlowSettingsStyle.secondaryText
   )
   private let openFolderButton = NSButton(title: "打开词库目录", target: nil, action: nil)
-  private let clearSearchButton = NSButton(title: "清除搜索", target: nil, action: nil)
   private let summaryCard = RimeFlowSettingsCardView(frame: .zero)
-  private let policyCard = RimeFlowSettingsCardView(frame: .zero)
+  private let summaryIcon = RimeFlowSettingsIconView(
+    symbolName: "books.vertical.fill",
+    tint: RimeFlowSettingsStyle.accent
+  )
+  private let sourceTitle = rimeFlowSettingsLabel(
+    "雾凇拼音",
+    size: 14,
+    weight: .semibold
+  )
+  private let sourcesHeading = rimeFlowSettingsLabel(
+    "扩展词库",
+    size: 12,
+    weight: .semibold,
+    color: RimeFlowSettingsStyle.secondaryText
+  )
   private var catalog: RimeFlowDictionaryCatalog?
   private var enabledIDs: Set<String> = []
   private var expandedGroups: Set<String> = []
@@ -67,7 +81,7 @@ final class RimeFlowDictionarySettingsPage: NSObject, RimeFlowSettingsPage, NSSe
     heading.tag = 2001
     root.addSubview(heading)
     let subtitle = rimeFlowSettingsLabel(
-      "雾凇基础字词常开。扩展词库按来源、分类和单项选择，总开关作用于整组。",
+      "展开来源查看分类和子词库。勾选来源或分类可一次启用整组。",
       size: 12.5,
       color: RimeFlowSettingsStyle.secondaryText
     )
@@ -75,19 +89,12 @@ final class RimeFlowDictionarySettingsPage: NSObject, RimeFlowSettingsPage, NSSe
     root.addSubview(subtitle)
 
     root.addSubview(summaryCard)
-    let source = rimeFlowSettingsLabel("雾凇拼音", size: 13.5, weight: .semibold)
-    source.frame = NSRect(x: 16, y: 13, width: 90, height: 20)
-    summaryCard.addSubview(source)
-    let badge = rimeFlowSettingsLabel(
-      "随行云笺内置",
-      size: 10.5,
-      color: RimeFlowSettingsStyle.accent
-    )
-    badge.frame = NSRect(x: 104, y: 15, width: 110, height: 18)
-    summaryCard.addSubview(badge)
+    summaryCard.cornerRadius = 12
+    summaryCard.addSubview(summaryIcon)
+    summaryCard.addSubview(sourceTitle)
     summaryCard.addSubview(summaryLabel)
-    summaryDetail.alignment = .right
-    summaryCard.addSubview(summaryDetail)
+    fixedSummary.alignment = .right
+    summaryCard.addSubview(fixedSummary)
 
     searchField.placeholderString = "搜索词库名称、说明、来源、版本或许可证"
     searchField.delegate = self
@@ -96,26 +103,10 @@ final class RimeFlowDictionarySettingsPage: NSObject, RimeFlowSettingsPage, NSSe
     searchField.action = #selector(searchChanged)
     root.addSubview(searchField)
 
-    clearSearchButton.bezelStyle = .rounded
-    clearSearchButton.target = self
-    clearSearchButton.action = #selector(clearSearch)
-    clearSearchButton.isHidden = true
-    root.addSubview(clearSearchButton)
-
-    scrollView.borderType = .noBorder
-    scrollView.drawsBackground = false
-    scrollView.hasVerticalScroller = true
-    scrollView.autohidesScrollers = true
-    scrollView.documentView = document
+    root.addSubview(sourcesHeading)
+    rimeFlowConfigureSettingsScrollView(scrollView, document: document)
     root.addSubview(scrollView)
-
-    root.addSubview(policyCard)
-    let shield = NSImageView(frame: NSRect(x: 14, y: 12, width: 20, height: 20))
-    shield.image = NSImage(systemSymbolName: "checkmark.shield", accessibilityDescription: nil)
-    shield.contentTintColor = RimeFlowSettingsStyle.secondaryText
-    policyCard.addSubview(shield)
-    policyLabel.maximumNumberOfLines = 2
-    policyCard.addSubview(policyLabel)
+    root.addSubview(policyLabel)
 
     openFolderButton.bezelStyle = .rounded
     openFolderButton.image = NSImage(systemSymbolName: "folder", accessibilityDescription: nil)
@@ -138,46 +129,39 @@ final class RimeFlowDictionarySettingsPage: NSObject, RimeFlowSettingsPage, NSSe
     let contentWidth = max(280, width - margin * 2)
 
     if let heading = root.viewWithTag(2001) {
-      heading.frame = NSRect(x: margin, y: 24, width: 240, height: 28)
+      heading.frame = NSRect(x: margin, y: 22, width: 240, height: 30)
     }
     if let subtitle = root.viewWithTag(2002) {
       subtitle.frame = NSRect(x: margin, y: 52, width: contentWidth, height: 18)
     }
-    summaryCard.frame = NSRect(x: margin, y: 82, width: contentWidth, height: 66)
-    summaryLabel.frame = NSRect(x: 16, y: 39, width: contentWidth - 250, height: 18)
-    summaryDetail.frame = NSRect(
-      x: max(180, contentWidth - 240),
-      y: 39,
-      width: 224,
-      height: 18
-    )
 
-    searchField.frame = NSRect(x: margin, y: 162, width: contentWidth - 88, height: 28)
-    clearSearchButton.frame = NSRect(x: width - margin - 78, y: 161, width: 78, height: 30)
+    summaryCard.frame = NSRect(x: margin, y: 80, width: contentWidth, height: 62)
+    summaryIcon.frame = NSRect(x: 14, y: 14, width: 34, height: 34)
+    sourceTitle.frame = NSRect(x: 60, y: 11, width: 132, height: 20)
+    summaryLabel.frame = NSRect(x: 60, y: 32, width: contentWidth - 224, height: 18)
+    fixedSummary.frame = NSRect(x: contentWidth - 158, y: 22, width: 144, height: 18)
 
-    let footerHeight: CGFloat = 78
-    let policyY = height - footerHeight - 66
+    searchField.frame = NSRect(x: margin, y: summaryCard.frame.maxY + 12, width: contentWidth, height: 30)
+    sourcesHeading.frame = NSRect(x: margin, y: searchField.frame.maxY + 10, width: 140, height: 18)
+
+    let footerRowY = height - 46
+    let policyY = footerRowY - 38
+    let listY = sourcesHeading.frame.maxY + 5
     scrollView.frame = NSRect(
       x: margin,
-      y: 202,
-      width: contentWidth,
-      height: max(100, policyY - 212)
+      y: listY,
+      width: contentWidth + RimeFlowSettingsStyle.scrollerGutter,
+      height: max(100, policyY - 12 - listY)
     )
-    policyCard.frame = NSRect(x: margin, y: policyY, width: contentWidth, height: 58)
-    policyLabel.frame = NSRect(
-      x: 42,
-      y: 8,
-      width: max(120, contentWidth - 56),
-      height: 40
-    )
-    openFolderButton.frame = NSRect(x: margin, y: height - 50, width: 124, height: 30)
+    policyLabel.frame = NSRect(x: margin, y: policyY, width: contentWidth, height: 34)
+    openFolderButton.frame = NSRect(x: margin, y: footerRowY, width: 124, height: 30)
     statusLabel.frame = NSRect(
       x: margin + 138,
-      y: height - 44,
+      y: footerRowY + 6,
       width: max(80, contentWidth - 138),
       height: 18
     )
-    rebuildList(preservingScroll: false)
+    rebuildList(preservingScroll: true)
   }
 
   private func refreshFromStore() {
@@ -207,7 +191,8 @@ final class RimeFlowDictionarySettingsPage: NSObject, RimeFlowSettingsPage, NSSe
       hasInitializedExpansion = false
       rebuildList(preservingScroll: false)
       summaryLabel.stringValue = "无法读取内置词库目录"
-      summaryDetail.stringValue = ""
+      fixedSummary.stringValue = ""
+      policyLabel.stringValue = ""
       statusLabel.stringValue = error.localizedDescription
       statusLabel.textColor = RimeFlowSettingsStyle.destructive
     }
@@ -238,16 +223,20 @@ final class RimeFlowDictionarySettingsPage: NSObject, RimeFlowSettingsPage, NSSe
       || item.path.localizedCaseInsensitiveContains(query)
   }
 
+  private var documentWidth: CGFloat {
+    max(260, root.bounds.width - RimeFlowSettingsStyle.pageMargin * 2)
+  }
+
   private func rebuildList(preservingScroll: Bool) {
     let previousOrigin = scrollView.contentView.bounds.origin
     document.subviews.forEach { $0.removeFromSuperview() }
-    let width = max(260, scrollView.contentSize.width)
+    let width = documentWidth
     guard let catalog else {
       document.frame = NSRect(
         x: 0,
         y: 0,
         width: width,
-        height: max(200, scrollView.contentSize.height)
+        height: max(240, scrollView.contentSize.height)
       )
       let label = rimeFlowSettingsLabel(
         "当前无法加载词库目录，请检查随包资源。",
@@ -255,7 +244,12 @@ final class RimeFlowDictionarySettingsPage: NSObject, RimeFlowSettingsPage, NSSe
         color: RimeFlowSettingsStyle.secondaryText
       )
       label.alignment = .center
-      label.frame = NSRect(x: 20, y: 100, width: width - 40, height: 20)
+      label.frame = NSRect(
+        x: 20,
+        y: max(100, document.bounds.height / 2 - 10),
+        width: width - 40,
+        height: 20
+      )
       document.addSubview(label)
       return
     }
@@ -264,29 +258,14 @@ final class RimeFlowDictionarySettingsPage: NSObject, RimeFlowSettingsPage, NSSe
     let itemsByID = catalog.optionalItemsByID
     var y: CGFloat = 0
 
-    let fixed = RimeFlowSettingsCardView(frame: NSRect(x: 0, y: y, width: width, height: 58))
-    fixed.cornerRadius = 10
-    let fixedTitle = rimeFlowSettingsLabel("基础字词（始终启用）", size: 12.5, weight: .semibold)
-    fixedTitle.frame = NSRect(x: 16, y: 10, width: 230, height: 18)
-    fixedTitle.tag = 2201
-    fixed.addSubview(fixedTitle)
-    let fixedDetail = rimeFlowSettingsLabel(
-      "\(catalog.fixedImports.count) 项固定导入 · 不会被扩展词库开关移除",
-      size: 11.5,
-      color: RimeFlowSettingsStyle.secondaryText
-    )
-    fixedDetail.frame = NSRect(x: 16, y: 31, width: width - 32, height: 16)
-    fixed.addSubview(fixedDetail)
-    document.addSubview(fixed)
-    y += 70
-
     var visibleGroupCount = 0
     for group in catalog.groups {
       let groupTextMatch = groupMatches(group, query: query)
       let visibleSections: [(RimeFlowDictionarySection, [RimeFlowDictionaryItem])] =
         group.sections.compactMap { section in
+          let sectionMatches = groupTextMatch || section.title.localizedCaseInsensitiveContains(query)
           let items = section.itemIDs.compactMap { itemsByID[$0] }.filter {
-            groupTextMatch || itemMatches($0, query: query)
+            sectionMatches || itemMatches($0, query: query)
           }
           if items.isEmpty {
             return nil
@@ -298,44 +277,17 @@ final class RimeFlowDictionarySettingsPage: NSObject, RimeFlowSettingsPage, NSSe
       }
       visibleGroupCount += 1
       let isExpanded = expandedGroups.contains(group.id) || !query.isEmpty
-      let groupRow = makeGroupRow(
+      let card = makeGroupCard(
         group: group,
+        sections: visibleSections,
+        itemsByID: itemsByID,
         width: width,
-        height: 92,
-        expanded: isExpanded
+        expanded: isExpanded,
+        searching: !query.isEmpty
       )
-      groupRow.frame = NSRect(x: 0, y: y, width: width, height: 92)
-      document.addSubview(groupRow)
-      y += 92
-      guard isExpanded else {
-        y += 2
-        continue
-      }
-      for (section, items) in visibleSections {
-        let sectionRow = makeSectionRow(
-          group: group,
-          section: section,
-          width: width
-        )
-        sectionRow.frame = NSRect(x: 0, y: y, width: width, height: 38)
-        document.addSubview(sectionRow)
-        y += 38
-        for item in items {
-          let row = makeItemRow(
-            item: item,
-            group: group,
-            width: width
-          )
-          row.frame = NSRect(x: 0, y: y, width: width, height: 64)
-          document.addSubview(row)
-          y += 64
-          addDivider(to: document, y: y, width: width, leading: 48)
-          y += 1
-        }
-        y += 4
-      }
-      addDivider(to: document, y: y, width: width, leading: 0)
-      y += 10
+      card.frame = NSRect(x: 0, y: y, width: width, height: card.frame.height)
+      document.addSubview(card)
+      y += card.frame.height + 12
     }
 
     if visibleGroupCount == 0 {
@@ -346,9 +298,9 @@ final class RimeFlowDictionarySettingsPage: NSObject, RimeFlowSettingsPage, NSSe
         color: RimeFlowSettingsStyle.secondaryText
       )
       label.alignment = .center
-      label.frame = NSRect(x: 20, y: y + 70, width: width - 40, height: 20)
+      label.frame = NSRect(x: 20, y: y + 58, width: width - 40, height: 20)
       document.addSubview(label)
-      y += 130
+      y += 132
     }
 
     let height = max(y, scrollView.contentSize.height)
@@ -365,154 +317,199 @@ final class RimeFlowDictionarySettingsPage: NSObject, RimeFlowSettingsPage, NSSe
     scrollView.reflectScrolledClipView(scrollView.contentView)
   }
 
-  private func makeGroupRow(
+  private func makeGroupCard(
     group: RimeFlowDictionaryGroup,
+    sections: [(RimeFlowDictionarySection, [RimeFlowDictionaryItem])],
+    itemsByID: [String: RimeFlowDictionaryItem],
     width: CGFloat,
-    height: CGFloat,
-    expanded: Bool
-  ) -> NSView {
-    let row = RimeFlowSettingsFlippedView(frame: .zero)
-    let disclosure = NSButton(frame: NSRect(x: 10, y: 31, width: 24, height: 28))
-    disclosure.isBordered = false
-    disclosure.image = NSImage(
-      systemSymbolName: expanded ? "chevron.down" : "chevron.right",
-      accessibilityDescription: expanded ? "折叠分组" : "展开分组"
-    )
-    disclosure.target = self
-    disclosure.action = #selector(toggleGroupExpansion(_:))
-    disclosure.identifier = NSUserInterfaceItemIdentifier(group.id)
-    row.addSubview(disclosure)
+    expanded: Bool,
+    searching: Bool
+  ) -> RimeFlowSettingsCardView {
+    let card = RimeFlowSettingsCardView(frame: NSRect(x: 0, y: 0, width: width, height: 0))
+    card.cornerRadius = 10
+    let checkboxX = width - 36
+    let leading: CGFloat = 34
+    let countWidth: CGFloat = 78
+    let countX = checkboxX - countWidth - 8
 
-    let checkbox = NSButton(
-      checkboxWithTitle: group.title,
+    let disclosure = NSButton(
+      title: group.title,
+      image: NSImage(
+        systemSymbolName: expanded ? "chevron.down" : "chevron.right",
+        accessibilityDescription: nil
+      ) ?? NSImage(),
       target: self,
+      action: #selector(toggleGroupExpansion(_:))
+    )
+    disclosure.isBordered = false
+    disclosure.imagePosition = .imageLeading
+    disclosure.alignment = .left
+    disclosure.font = NSFont.systemFont(ofSize: 13, weight: .semibold)
+    disclosure.lineBreakMode = .byTruncatingTail
+    disclosure.identifier = NSUserInterfaceItemIdentifier(group.id)
+    disclosure.isEnabled = !searching
+    disclosure.toolTip = group.description
+    disclosure.setAccessibilityLabel("\(expanded ? "折叠" : "展开")\(group.title)")
+    disclosure.frame = NSRect(x: 12, y: 8, width: countX - 20, height: 24)
+    card.addSubview(disclosure)
+
+    let selected = group.itemIDs.intersection(enabledIDs).count
+    let count = trailingLabel("已启用 \(selected)/\(group.itemIDs.count)")
+    count.frame = NSRect(x: countX, y: 12, width: countWidth, height: 16)
+    card.addSubview(count)
+    let groupCheckbox = selectionCheckbox(
+      title: "\(group.title)全部词库",
+      identifier: group.id,
+      state: selectionState(itemIDs: group.itemIDs, enabledIDs: enabledIDs),
+      bulk: true,
       action: #selector(groupCheckboxChanged(_:))
     )
-    checkbox.allowsMixedState = true
-    checkbox.state = selectionState(
-      itemIDs: group.itemIDs,
-      enabledIDs: enabledIDs
-    )
-    checkbox.isEnabled = !unmanagedOverride
-    checkbox.identifier = NSUserInterfaceItemIdentifier(group.id)
-    checkbox.font = NSFont.systemFont(ofSize: 13, weight: .semibold)
-    checkbox.frame = NSRect(x: 36, y: 8, width: min(360, width - 180), height: 24)
-    checkbox.toolTip = "\(group.title) 总开关会作用于该组全部分类"
-    row.addSubview(checkbox)
+    groupCheckbox.frame = NSRect(x: checkboxX, y: 9, width: 22, height: 22)
+    card.addSubview(groupCheckbox)
 
     let metadata = rimeFlowSettingsLabel(
-      "\(group.version) · \(group.source) · \(group.license)",
+      "\(group.source) · \(group.version) · \(group.license)",
       size: 11,
       color: RimeFlowSettingsStyle.secondaryText
     )
-    metadata.alignment = .right
-    metadata.frame = NSRect(x: max(150, width - 310), y: 12, width: 294, height: 16)
-    row.addSubview(metadata)
+    metadata.frame = NSRect(x: leading, y: 34, width: countX - leading - 8, height: 16)
+    metadata.toolTip = "\(group.sourceURL)\n\(group.source) · \(group.version) · \(group.license)"
+    card.addSubview(metadata)
 
-    let description = rimeFlowSettingsLabel(
-      group.description,
-      size: 11.5,
-      color: RimeFlowSettingsStyle.secondaryText
-    )
-    description.frame = NSRect(x: 36, y: 37, width: width - 56, height: 18)
-    row.addSubview(description)
+    let size = group.itemIDs.compactMap { itemsByID[$0]?.sizeBytes }.reduce(0, +)
+    let groupSize = trailingLabel(formatBytes(size))
+    groupSize.frame = NSRect(x: countX, y: 34, width: countWidth, height: 16)
+    card.addSubview(groupSize)
 
-    let count = group.itemIDs.count
-    let selected = group.itemIDs.intersection(enabledIDs).count
-    let countLabel = rimeFlowSettingsLabel(
-      "已选 \(selected) / \(count) 项",
-      size: 11,
-      color: RimeFlowSettingsStyle.secondaryText
-    )
-    countLabel.alignment = .right
-    countLabel.frame = NSRect(x: max(16, width - 160), y: 37, width: 144, height: 18)
-    row.addSubview(countLabel)
+    var y: CGFloat = 60
+    if expanded {
+      if !group.description.isEmpty {
+        let description = rimeFlowSettingsWrappingLabel(group.description, size: 11.5)
+        description.maximumNumberOfLines = 2
+        description.toolTip = group.description
+        let descriptionWidth = width - leading - 16
+        let descriptionHeight = min(34, max(16, rimeFlowSettingsWrappedHeight(
+          group.description,
+          width: descriptionWidth,
+          font: description.font ?? NSFont.systemFont(ofSize: 11.5)
+        )))
+        description.frame = NSRect(x: leading, y: 53, width: descriptionWidth, height: descriptionHeight)
+        card.addSubview(description)
+        y = description.frame.maxY + 8
+      }
 
-    let size = group.itemIDs.compactMap { id in
-      catalog?.optionalItemsByID[id]?.sizeBytes
-    }.reduce(0, +)
-    let sizeLabel = rimeFlowSettingsLabel(
-      "\(group.sections.count) 个分类 · \(formatBytes(size))",
-      size: 11,
-      color: RimeFlowSettingsStyle.secondaryText
-    )
-    sizeLabel.frame = NSRect(x: 36, y: 61, width: width - 56, height: 16)
-    row.addSubview(sizeLabel)
-    return row
+      for (section, items) in sections {
+        let band = RimeFlowSettingsCardView(frame: NSRect(x: 8, y: y, width: width - 16, height: 30))
+        band.cornerRadius = 5
+        band.fillColor = RimeFlowSettingsStyle.previewBackground
+        band.borderColor = nil
+        card.addSubview(band)
+        let title = rimeFlowSettingsLabel(section.title, size: 12, weight: .semibold)
+        title.frame = NSRect(x: leading - 8, y: y + 6, width: countX - leading, height: 18)
+        card.addSubview(title)
+
+        let sectionSelected = section.itemIDs.filter(enabledIDs.contains).count
+        let sectionCount = trailingLabel("\(sectionSelected)/\(section.itemIDs.count)")
+        sectionCount.frame = NSRect(x: countX, y: y + 7, width: countWidth, height: 16)
+        card.addSubview(sectionCount)
+        let sectionCheckbox = selectionCheckbox(
+          title: "\(section.title)全部词库",
+          identifier: "\(group.id)/\(section.id)",
+          state: selectionState(itemIDs: Set(section.itemIDs), enabledIDs: enabledIDs),
+          bulk: true,
+          action: #selector(sectionCheckboxChanged(_:))
+        )
+        sectionCheckbox.frame = NSRect(x: checkboxX, y: y + 4, width: 22, height: 22)
+        card.addSubview(sectionCheckbox)
+        y += band.frame.height
+
+        for (index, item) in items.enumerated() {
+          if index > 0 {
+            card.addHairline(atY: y, leading: leading + 8)
+          }
+          y += addItemRow(
+            item,
+            to: card,
+            y: y,
+            leading: leading + 8,
+            countX: countX,
+            countWidth: countWidth,
+            checkboxX: checkboxX
+          )
+        }
+        y += 6
+      }
+    }
+    card.setFrameSize(NSSize(width: width, height: y))
+    return card
   }
 
-  private func makeSectionRow(
-    group: RimeFlowDictionaryGroup,
-    section: RimeFlowDictionarySection,
-    width: CGFloat
-  ) -> NSView {
-    let row = RimeFlowSettingsFlippedView(frame: .zero)
-    let checkbox = NSButton(
-      checkboxWithTitle: section.title,
-      target: self,
-      action: #selector(sectionCheckboxChanged(_:))
-    )
-    checkbox.allowsMixedState = true
-    checkbox.state = selectionState(
-      itemIDs: Set(section.itemIDs),
-      enabledIDs: enabledIDs
-    )
-    checkbox.isEnabled = !unmanagedOverride
-    checkbox.identifier = NSUserInterfaceItemIdentifier("\(group.id)/\(section.id)")
-    checkbox.font = NSFont.systemFont(ofSize: 12.5, weight: .medium)
-    checkbox.frame = NSRect(x: 48, y: 8, width: 310, height: 22)
-    checkbox.toolTip = "切换「\(section.title)」分类的全部分类项"
-    row.addSubview(checkbox)
+  private func addItemRow(
+    _ item: RimeFlowDictionaryItem,
+    to card: RimeFlowSettingsCardView,
+    y: CGFloat,
+    leading: CGFloat,
+    countX: CGFloat,
+    countWidth: CGFloat,
+    checkboxX: CGFloat
+  ) -> CGFloat {
+    let textWidth = countX - leading - 8
+    let title = rimeFlowSettingsLabel(item.title, size: 12.5, weight: .medium)
+    title.frame = NSRect(x: leading, y: y + 5, width: textWidth, height: 18)
+    title.toolTip = item.title
+    card.addSubview(title)
 
-    let selected = section.itemIDs.filter(enabledIDs.contains).count
-    let count = rimeFlowSettingsLabel(
-      "已选 \(selected) / \(section.itemIDs.count)",
-      size: 10.5,
-      color: RimeFlowSettingsStyle.secondaryText
-    )
-    count.alignment = .right
-    count.frame = NSRect(x: max(120, width - 150), y: 11, width: 134, height: 16)
-    row.addSubview(count)
-    return row
-  }
+    let detail = rimeFlowSettingsWrappingLabel(item.summary, size: 11)
+    detail.maximumNumberOfLines = 2
+    detail.toolTip = item.summary
+    let detailHeight = min(32, max(15, rimeFlowSettingsWrappedHeight(
+      item.summary,
+      width: textWidth,
+      font: detail.font ?? NSFont.systemFont(ofSize: 11)
+    )))
+    detail.frame = NSRect(x: leading, y: y + 24, width: textWidth, height: detailHeight)
+    card.addSubview(detail)
 
-  private func makeItemRow(
-    item: RimeFlowDictionaryItem,
-    group: RimeFlowDictionaryGroup,
-    width: CGFloat
-  ) -> NSView {
-    let row = RimeFlowSettingsFlippedView(frame: .zero)
-    let checkbox = NSButton(
-      checkboxWithTitle: "",
-      target: self,
+    let rowHeight = detail.frame.maxY - y + 6
+    let size = trailingLabel(item.formattedSize ?? "大小未知")
+    size.frame = NSRect(x: countX, y: y + (rowHeight - 16) / 2, width: countWidth, height: 16)
+    card.addSubview(size)
+
+    let isEnabled = enabledIDs.contains(item.id)
+    let checkbox = selectionCheckbox(
+      title: item.title,
+      identifier: item.id,
+      state: isEnabled ? .on : .off,
+      bulk: false,
       action: #selector(itemCheckboxChanged(_:))
     )
-    checkbox.state = enabledIDs.contains(item.id) ? .on : .off
-    checkbox.isEnabled = !unmanagedOverride
-    checkbox.identifier = NSUserInterfaceItemIdentifier(item.id)
-    checkbox.frame = NSRect(x: 54, y: 21, width: 22, height: 22)
-    checkbox.setAccessibilityLabel(item.title)
-    row.addSubview(checkbox)
+    checkbox.frame = NSRect(x: checkboxX, y: y + (rowHeight - 22) / 2, width: 22, height: 22)
+    card.addSubview(checkbox)
+    return rowHeight
+  }
 
-    let title = rimeFlowSettingsLabel(item.title, size: 12.5, weight: .medium)
-    title.frame = NSRect(x: 82, y: 11, width: width - 310, height: 18)
-    row.addSubview(title)
-    let detail = rimeFlowSettingsLabel(
-      item.summary,
-      size: 11,
-      color: RimeFlowSettingsStyle.secondaryText
-    )
-    detail.frame = NSRect(x: 82, y: 33, width: width - 310, height: 16)
-    row.addSubview(detail)
-    let trailing = rimeFlowSettingsLabel(
-      "\(item.formattedSize ?? "大小未知") · \(group.version)",
-      size: 10.5,
-      color: RimeFlowSettingsStyle.secondaryText
-    )
-    trailing.alignment = .right
-    trailing.frame = NSRect(x: max(160, width - 214), y: 23, width: 198, height: 16)
-    row.addSubview(trailing)
-    return row
+  private func trailingLabel(_ text: String) -> NSTextField {
+    let label = rimeFlowSettingsLabel(text, size: 11, color: RimeFlowSettingsStyle.secondaryText)
+    label.font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+    label.alignment = .right
+    return label
+  }
+
+  private func selectionCheckbox(
+    title: String,
+    identifier: String,
+    state: NSControl.StateValue,
+    bulk: Bool,
+    action: Selector
+  ) -> NSButton {
+    let checkbox = NSButton(checkboxWithTitle: "", target: self, action: action)
+    checkbox.allowsMixedState = bulk
+    checkbox.state = state
+    checkbox.isEnabled = !unmanagedOverride
+    checkbox.identifier = NSUserInterfaceItemIdentifier(identifier)
+    checkbox.toolTip = bulk ? "切换\(title)" : "\(state == .on ? "停用" : "启用")\(title)"
+    checkbox.setAccessibilityLabel(title)
+    return checkbox
   }
 
   private func selectionState(
@@ -529,23 +526,6 @@ final class RimeFlowDictionarySettingsPage: NSObject, RimeFlowSettingsPage, NSSe
     return .mixed
   }
 
-  private func addDivider(
-    to view: NSView,
-    y: CGFloat,
-    width: CGFloat,
-    leading: CGFloat
-  ) {
-    let divider = NSView(frame: NSRect(
-      x: leading,
-      y: y,
-      width: max(0, width - leading - 12),
-      height: 1
-    ))
-    divider.wantsLayer = true
-    divider.layer?.backgroundColor = RimeFlowSettingsStyle.hairline.cgColor
-    view.addSubview(divider)
-  }
-
   private func updateSummary() {
     guard let catalog else {
       return
@@ -554,13 +534,11 @@ final class RimeFlowDictionarySettingsPage: NSObject, RimeFlowSettingsPage, NSSe
     let bytes = catalog.fixedImports.reduce(0) { $0 + ($1.sizeBytes ?? 0) }
       + active.reduce(0) { $0 + ($1.sizeBytes ?? 0) }
     summaryLabel.stringValue =
-      "已启用 \(active.count) / \(catalog.optionalItems.count) 项 · 当前约 \(formatBytes(bytes))"
-    summaryDetail.stringValue = unmanagedOverride
-      ? "自动管理已暂停"
-      : "分组开关不会改动个人词库"
+      "已启用 \(active.count)/\(catalog.optionalItems.count) 项扩展 · 共约 \(formatBytes(bytes))"
+    fixedSummary.stringValue = "基础字词 · \(catalog.fixedImports.count) 项常开"
     policyLabel.stringValue = unmanagedOverride
-      ? "检测到手工维护的 rime_ice.dict.yaml，已暂停自动管理。原始文件、个人词库、用户词库同步快照和第三方方案均不会被修改。"
-      : "所有扩展来自随包固定资源并通过内容校验。开关只改写用户目录中的受管 rime_ice.dict.yaml，不改个人词库、用户词库同步快照和第三方方案。"
+      ? "检测到手工维护的 rime_ice.dict.yaml，已暂停自动管理。"
+      : "扩展词库均随应用提供并经过校验。启停操作只更新受管的雾凇词库配置。"
   }
 
   private func formatBytes(_ bytes: Int) -> String {
@@ -572,14 +550,6 @@ final class RimeFlowDictionarySettingsPage: NSObject, RimeFlowSettingsPage, NSSe
 
   @objc private func searchChanged() {
     searchText = searchField.stringValue
-    clearSearchButton.isHidden = normalizedQuery.isEmpty
-    rebuildList(preservingScroll: false)
-  }
-
-  @objc private func clearSearch() {
-    searchField.stringValue = ""
-    searchText = ""
-    clearSearchButton.isHidden = true
     rebuildList(preservingScroll: false)
   }
 

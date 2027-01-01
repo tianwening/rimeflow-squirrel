@@ -28,6 +28,18 @@ enum RimeFlowSyncError: Error, LocalizedError {
       if code == "owner_only" {
         return "只有创建设备组的群主设备可以添加新设备"
       }
+      if code == "invalid_state" {
+        return "当前同步状态不允许此操作（可能本机已加入其他设备组，或本机不是群主）"
+      }
+      if code == "invalid_invite" {
+        return "配对链接无效或已经使用，请重新生成"
+      }
+      if code == "expired" {
+        return "配对链接已过期，请重新生成"
+      }
+      if code == "not_configured" {
+        return "尚未完成配对，或缺少必要的设备信息"
+      }
       return "同步核心错误: \(code)"
     case .invalidInviteURI:
       return "配对链接格式无效"
@@ -77,6 +89,9 @@ struct RimeFlowClientStatus: Codable, Equatable {
   let syncClipboard: Bool
   let autoWrite: Bool
   let wsURL: String?
+  let hasRoster: Bool
+  let isOwner: Bool
+  let rosterConflict: Bool
 
   enum CodingKeys: String, CodingKey {
     case phase
@@ -91,6 +106,23 @@ struct RimeFlowClientStatus: Codable, Equatable {
     case syncClipboard = "sync_clipboard"
     case autoWrite = "auto_write"
     case wsURL = "ws_url"
+    case hasRoster = "has_roster"
+    case isOwner = "is_owner"
+    case rosterConflict = "roster_conflict"
+  }
+}
+
+struct RimeFlowDirectStatus: Decodable, Equatable {
+  let running: Bool
+  let tcpPort: Int32
+  let discoveryPort: Int32
+  let connected: [String]
+
+  enum CodingKeys: String, CodingKey {
+    case running
+    case tcpPort = "tcp_port"
+    case discoveryPort = "discovery_port"
+    case connected
   }
 }
 
@@ -153,6 +185,22 @@ struct RimeFlowPairingRequest: Codable, Equatable {
       return nil
     }
     return object["joiner_ed25519_public_key"] as? String
+  }
+}
+
+struct RimeFlowLanJoinInfo: Codable, Equatable {
+  let inviteID: String
+  let deviceID: String
+  let displayName: String
+  let platform: String
+  let ed25519PublicKey: String
+
+  enum CodingKeys: String, CodingKey {
+    case inviteID = "invite_id"
+    case deviceID = "device_id"
+    case displayName = "display_name"
+    case platform
+    case ed25519PublicKey = "ed25519_public_key"
   }
 }
 
@@ -328,6 +376,14 @@ final class RimeFlowCoreLibrary {
   ) -> UnsafeMutablePointer<CChar>?
   typealias ClientPreparePendingFn = @convention(c) (UnsafeMutableRawPointer?, UInt32) -> UnsafeMutablePointer<CChar>?
   typealias ClientProcessPendingFn = @convention(c) (UnsafeMutableRawPointer?, UInt16, UnsafePointer<CChar>, Int64) -> UnsafeMutablePointer<CChar>?
+  typealias ClientInt64Fn = @convention(c) (UnsafeMutableRawPointer?, Int64) -> UnsafeMutablePointer<CChar>?
+  typealias ClientStringInt64Fn = @convention(c) (UnsafeMutableRawPointer?, UnsafePointer<CChar>, Int64) -> UnsafeMutablePointer<CChar>?
+  typealias ClientDirectStartFn = @convention(c) (UnsafeMutableRawPointer?, Int32, Int32) -> UnsafeMutablePointer<CChar>?
+  typealias ClientDirectPollFn = @convention(c) (UnsafeMutableRawPointer?, UInt32) -> UnsafeMutablePointer<CChar>?
+  typealias ClientDirectConnectFn = @convention(c) (UnsafeMutableRawPointer?, UnsafePointer<CChar>, UnsafePointer<CChar>, Int32) -> UnsafeMutablePointer<CChar>?
+  typealias ClientInitLocalOwnerFn = @convention(c) (UnsafeMutableRawPointer?, UnsafePointer<CChar>, Int64) -> UnsafeMutablePointer<CChar>?
+  typealias ClientCreateLanInviteFn = @convention(c) (UnsafeMutableRawPointer?, Int64, Int64) -> UnsafeMutablePointer<CChar>?
+  typealias ClientAcceptLanInviteFn = @convention(c) (UnsafeMutableRawPointer?, UnsafePointer<CChar>, UnsafePointer<CChar>, Int64) -> UnsafeMutablePointer<CChar>?
 
   private let handle: UnsafeMutableRawPointer
 
@@ -372,6 +428,21 @@ final class RimeFlowCoreLibrary {
   let clientApplyAck: ClientApplyStatusBodyFn
   let clientPrepareSyncStatus: ClientNoArgFn
   let clientApplySyncStatus: ClientApplyStatusBodyFn
+  let clientIssueGroupRoster: ClientInt64Fn
+  let clientApplyGroupRoster: ClientOneStringFn
+  let clientPrepareGroupRosterSend: ClientStringInt64Fn
+  let clientDirectStart: ClientDirectStartFn
+  let clientDirectStop: ClientNoArgFn
+  let clientDirectStatus: ClientNoArgFn
+  let clientDirectPollEvents: ClientDirectPollFn
+  let clientDirectConnect: ClientDirectConnectFn
+  let clientDirectDispatchClipboard: ClientPrepareClipboardSendFn
+  let clientInitLocalOwner: ClientInitLocalOwnerFn
+  let clientCreateLanInvite: ClientCreateLanInviteFn
+  let clientAcceptLanInvite: ClientAcceptLanInviteFn
+  let clientInspectLanJoin: ClientOneStringFn
+  let clientConfirmLanJoin: ClientStringInt64Fn
+  let clientFinishLanJoin: ClientStringInt64Fn
 
   init(libraryPath: String? = nil) throws {
     let candidates = Self.candidateLibraryPaths(explicitPath: libraryPath)
@@ -435,6 +506,21 @@ final class RimeFlowCoreLibrary {
     self.clientApplyAck = try load("rimeflow_client_apply_ack")
     self.clientPrepareSyncStatus = try load("rimeflow_client_prepare_sync_status")
     self.clientApplySyncStatus = try load("rimeflow_client_apply_sync_status")
+    self.clientIssueGroupRoster = try load("rimeflow_client_issue_group_roster")
+    self.clientApplyGroupRoster = try load("rimeflow_client_apply_group_roster")
+    self.clientPrepareGroupRosterSend = try load("rimeflow_client_prepare_group_roster_send")
+    self.clientDirectStart = try load("rimeflow_client_direct_start")
+    self.clientDirectStop = try load("rimeflow_client_direct_stop")
+    self.clientDirectStatus = try load("rimeflow_client_direct_status")
+    self.clientDirectPollEvents = try load("rimeflow_client_direct_poll_events")
+    self.clientDirectConnect = try load("rimeflow_client_direct_connect")
+    self.clientDirectDispatchClipboard = try load("rimeflow_client_direct_dispatch_clipboard")
+    self.clientInitLocalOwner = try load("rimeflow_client_init_local_owner")
+    self.clientCreateLanInvite = try load("rimeflow_client_create_lan_invite")
+    self.clientAcceptLanInvite = try load("rimeflow_client_accept_lan_invite")
+    self.clientInspectLanJoin = try load("rimeflow_client_inspect_lan_join")
+    self.clientConfirmLanJoin = try load("rimeflow_client_confirm_lan_join")
+    self.clientFinishLanJoin = try load("rimeflow_client_finish_lan_join")
   }
 
   deinit {
@@ -697,6 +783,66 @@ final class RimeFlowClientHandle {
     return try decodeField(response["status"], as: RimeFlowClientStatus.self)
   }
 
+  func initLocalOwner(identityJSON: String, nowUnixMs: Int64) throws -> RimeFlowClientStatus {
+    let raw = identityJSON.withCString { idPtr in
+      library.clientInitLocalOwner(pointer, idPtr, nowUnixMs)
+    }
+    let response = try library.takeJSONObject(raw)
+    return try decodeField(response["status"], as: RimeFlowClientStatus.self)
+  }
+
+  func createLanInvite(nowUnixMs: Int64, ttlMs: Int64 = 0) throws -> (invite: RimeFlowInviteBundle, uri: String) {
+    let response = try library.takeJSONObject(library.clientCreateLanInvite(pointer, nowUnixMs, ttlMs))
+    let invite = try decodeField(response["invite"], as: RimeFlowInviteBundle.self)
+    guard let uri = response["uri"] as? String else {
+      throw RimeFlowSyncError.invalidUTF8
+    }
+    return (invite, uri)
+  }
+
+  func acceptLanInvite(identityJSON: String, inviteURI: String, nowUnixMs: Int64) throws -> (joinPayload: String, uri: String, publicKey: String) {
+    let raw = identityJSON.withCString { idPtr in
+      inviteURI.withCString { uriPtr in
+        library.clientAcceptLanInvite(pointer, idPtr, uriPtr, nowUnixMs)
+      }
+    }
+    let response = try library.takeJSONObject(raw)
+    guard let joinPayload = response["join_payload"] as? String,
+          let uri = response["uri"] as? String,
+          let publicKey = response["public_key"] as? String else {
+      throw RimeFlowSyncError.invalidUTF8
+    }
+    return (joinPayload, uri, publicKey)
+  }
+
+  func inspectLanJoin(joinURI: String) throws -> RimeFlowLanJoinInfo {
+    let raw = joinURI.withCString { uriPtr in
+      library.clientInspectLanJoin(pointer, uriPtr)
+    }
+    let response = try library.takeJSONObject(raw)
+    return try decodeField(response["info"], as: RimeFlowLanJoinInfo.self)
+  }
+
+  func confirmLanJoin(joinURI: String, nowUnixMs: Int64) throws -> (uri: String, peers: [RimeFlowPeerDevice]) {
+    let raw = joinURI.withCString { uriPtr in
+      library.clientConfirmLanJoin(pointer, uriPtr, nowUnixMs)
+    }
+    let response = try library.takeJSONObject(raw)
+    guard let uri = response["uri"] as? String else {
+      throw RimeFlowSyncError.invalidUTF8
+    }
+    let peers = try decodeField(response["peers"], as: [RimeFlowPeerDevice].self)
+    return (uri, peers)
+  }
+
+  func finishLanJoin(confirmURI: String, nowUnixMs: Int64) throws -> [RimeFlowPeerDevice] {
+    let raw = confirmURI.withCString { uriPtr in
+      library.clientFinishLanJoin(pointer, uriPtr, nowUnixMs)
+    }
+    let response = try library.takeJSONObject(raw)
+    return try decodeField(response["peers"], as: [RimeFlowPeerDevice].self)
+  }
+
   func prepareCreateInvite(nowUnixMs: Int64, ttlMs: Int64 = 0) throws -> (invite: RimeFlowInviteBundle, request: RimeFlowHTTPRequestSpec) {
     let response = try library.takeJSONObject(library.clientPrepareCreateInvite(pointer, nowUnixMs, ttlMs))
     let invite = try decodeField(response["invite"], as: RimeFlowInviteBundle.self)
@@ -872,6 +1018,74 @@ final class RimeFlowClientHandle {
     }
     let response = try library.takeJSONObject(raw)
     return (response["cursor"] as? NSNumber)?.uint64Value ?? 0
+  }
+
+  func issueGroupRoster(nowUnixMs: Int64) throws -> String? {
+    let response = try library.takeJSONObject(library.clientIssueGroupRoster(pointer, nowUnixMs))
+    guard let roster = response["roster"] else {
+      return nil
+    }
+    let data = try JSONSerialization.data(withJSONObject: roster)
+    guard let json = String(data: data, encoding: .utf8) else {
+      throw RimeFlowSyncError.invalidUTF8
+    }
+    return json
+  }
+
+  func prepareGroupRosterSend(rosterJSON: String, nowUnixMs: Int64) throws -> [RimeFlowHTTPRequestSpec] {
+    let raw = rosterJSON.withCString { rosterPtr in
+      library.clientPrepareGroupRosterSend(pointer, rosterPtr, nowUnixMs)
+    }
+    let response = try library.takeJSONObject(raw)
+    return try decodeField(response["requests"], as: [RimeFlowHTTPRequestSpec].self)
+  }
+
+  func directStart(tcpPort: Int32 = 0, discoveryPort: Int32 = 0) throws -> RimeFlowDirectStatus {
+    let response = try library.takeJSONObject(library.clientDirectStart(pointer, tcpPort, discoveryPort))
+    return try decodeField(response, as: RimeFlowDirectStatus.self)
+  }
+
+  func directStop() throws {
+    _ = try library.takeJSONObject(library.clientDirectStop(pointer))
+  }
+
+  func directStatus() throws -> RimeFlowDirectStatus {
+    let response = try library.takeJSONObject(library.clientDirectStatus(pointer))
+    return try decodeField(response, as: RimeFlowDirectStatus.self)
+  }
+
+  func directPollEvents(maxEvents: UInt32 = 32) throws -> [[String: Any]] {
+    let response = try library.takeJSONObject(library.clientDirectPollEvents(pointer, maxEvents))
+    return (response["events"] as? [[String: Any]]) ?? []
+  }
+
+  func directConnect(deviceID: String, host: String, port: Int32) throws {
+    let raw = deviceID.withCString { devicePtr in
+      host.withCString { hostPtr in
+        library.clientDirectConnect(pointer, devicePtr, hostPtr, port)
+      }
+    }
+    _ = try library.takeJSONObject(raw)
+  }
+
+  func directDispatchClipboard(
+    text: String,
+    nowUnixMs: Int64,
+    sourceApp: String?
+  ) throws -> (handled: Bool, delivered: [String], requests: [RimeFlowHTTPRequestSpec]) {
+    let raw: UnsafeMutablePointer<CChar>? = text.withCString { textPtr in
+      if let sourceApp, !sourceApp.isEmpty {
+        return sourceApp.withCString { appPtr in
+          library.clientDirectDispatchClipboard(pointer, textPtr, nowUnixMs, appPtr)
+        }
+      }
+      return library.clientDirectDispatchClipboard(pointer, textPtr, nowUnixMs, nil)
+    }
+    let response = try library.takeJSONObject(raw)
+    let handled = (response["handled"] as? Bool) ?? false
+    let delivered = (response["delivered"] as? [String]) ?? []
+    let requests = try decodeField(response["requests"], as: [RimeFlowHTTPRequestSpec].self)
+    return (handled, delivered, requests)
   }
 
   private func decodeField<T: Decodable>(_ rawValue: Any?, as type: T.Type) throws -> T {

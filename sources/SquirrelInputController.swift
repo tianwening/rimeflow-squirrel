@@ -95,6 +95,15 @@ final class SquirrelInputController: IMKInputController {
         break
       }
 
+      // Synthetic text events from dictation, clipboard and automation tools
+      // carry a Unicode string on keyCode 0. A real A key press only produces
+      // "a"/"A", so non-ASCII or multi-character text is injected: pass it
+      // through to the client instead of composing it in Rime.
+      if event.keyCode == 0, let chars = event.characters, !chars.isEmpty,
+         chars.count > 1 || !chars.unicodeScalars.allSatisfy({ $0.isASCII }) {
+        break
+      }
+
       let keyCode = event.keyCode
       var keyChars = event.charactersIgnoringModifiers
       let capitalModifiers = modifiers.isSubset(of: [.shift, .capsLock])

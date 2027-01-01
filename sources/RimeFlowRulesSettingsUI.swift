@@ -8,11 +8,16 @@ final class RimeFlowRulesSettingsPage: NSObject, RimeFlowSettingsPage, NSSearchF
   private let scrollView = NSScrollView(frame: .zero)
   private let listDocument = RimeFlowSettingsFlippedView(frame: .zero)
   private let enabledSwitch = NSSwitch(frame: .zero)
+  private let enabledHint = rimeFlowSettingsLabel(
+    "关闭后保留规则，暂停自动切换与手动模式记录。",
+    size: 11.5,
+    color: RimeFlowSettingsStyle.secondaryText
+  )
+  private let defaultLabel = rimeFlowSettingsLabel("其他应用的默认模式", size: 12.5)
   private let defaultPopup = NSPopUpButton(frame: .zero, pullsDown: false)
   private let searchField = NSSearchField(frame: .zero)
   private let addCurrentButton = NSButton(title: "添加当前应用", target: nil, action: nil)
   private let chooseApplicationButton = NSButton(title: "选择应用…", target: nil, action: nil)
-  private let clearSearchButton = NSButton(title: "清除搜索", target: nil, action: nil)
   private let statusLabel = rimeFlowSettingsLabel(
     "规则自动保存并即时生效。",
     size: 11.5,
@@ -78,25 +83,20 @@ final class RimeFlowRulesSettingsPage: NSObject, RimeFlowSettingsPage, NSSearchF
 
     root.addSubview(enabledCard)
     let enabledTitle = rimeFlowSettingsLabel("启用按应用输入规则", size: 13, weight: .semibold)
-    enabledTitle.frame = NSRect(x: 16, y: 20, width: 240, height: 20)
+    enabledTitle.frame = NSRect(x: 16, y: 11, width: 240, height: 20)
     enabledCard.addSubview(enabledTitle)
-    let enabledHint = rimeFlowSettingsLabel(
-      "关闭后保留全部规则，但不再自动切换；手动切换也不会记录。",
-      size: 11.5,
-      color: RimeFlowSettingsStyle.secondaryText
-    )
-    enabledHint.frame = NSRect(x: 16, y: 45, width: 500, height: 18)
     enabledCard.addSubview(enabledHint)
     enabledSwitch.target = self
     enabledSwitch.action = #selector(enabledChanged)
+    enabledSwitch.setAccessibilityLabel(enabledTitle.stringValue)
     enabledCard.addSubview(enabledSwitch)
 
     defaultPopup.addItems(withTitles: RimeFlowAppDefaultMode.allCases.map(\.title))
     defaultPopup.target = self
     defaultPopup.action = #selector(defaultModeChanged)
+    defaultPopup.setAccessibilityLabel(defaultLabel.stringValue)
     enabledCard.addSubview(defaultPopup)
-    let defaultLabel = rimeFlowSettingsLabel("其他应用", size: 12.5)
-    defaultLabel.tag = 1003
+    defaultLabel.frame = NSRect(x: 16, y: 69, width: 170, height: 20)
     enabledCard.addSubview(defaultLabel)
 
     searchField.placeholderString = "搜索应用名称、Bundle ID 或规则"
@@ -106,23 +106,12 @@ final class RimeFlowRulesSettingsPage: NSObject, RimeFlowSettingsPage, NSSearchF
     searchField.action = #selector(searchChanged)
     root.addSubview(searchField)
 
-    clearSearchButton.bezelStyle = .rounded
-    clearSearchButton.target = self
-    clearSearchButton.action = #selector(clearSearch)
-    clearSearchButton.isHidden = true
-    root.addSubview(clearSearchButton)
-
     root.addSubview(listCard)
     let listTitle = rimeFlowSettingsLabel("已配置应用", size: 12, weight: .semibold)
     listTitle.textColor = RimeFlowSettingsStyle.secondaryText
     listTitle.frame = NSRect(x: 14, y: 12, width: 160, height: 18)
-    listTitle.tag = 1004
     listCard.addSubview(listTitle)
-    scrollView.borderType = .noBorder
-    scrollView.drawsBackground = false
-    scrollView.hasVerticalScroller = true
-    scrollView.autohidesScrollers = true
-    scrollView.documentView = listDocument
+    rimeFlowConfigureSettingsScrollView(scrollView, document: listDocument)
     listCard.addSubview(scrollView)
 
     addCurrentButton.bezelStyle = .rounded
@@ -148,6 +137,7 @@ final class RimeFlowRulesSettingsPage: NSObject, RimeFlowSettingsPage, NSSearchF
     if abs(width - lastWidth) < 0.5, abs(height - lastHeight) < 0.5 {
       return
     }
+    let firstLayout = lastWidth == 0
     lastWidth = width
     lastHeight = height
 
@@ -160,35 +150,24 @@ final class RimeFlowRulesSettingsPage: NSObject, RimeFlowSettingsPage, NSSearchF
       subtitle.frame = NSRect(x: margin, y: 52, width: contentWidth, height: 18)
     }
 
-    enabledCard.frame = NSRect(x: margin, y: 82, width: contentWidth, height: 86)
-    let switchWidth: CGFloat = 42
-    enabledSwitch.frame = NSRect(
-      x: enabledCard.bounds.width - switchWidth - 18,
-      y: 16,
-      width: switchWidth,
-      height: 24
-    )
-    defaultPopup.frame = NSRect(
-      x: enabledCard.bounds.width - 210,
-      y: 49,
-      width: 190,
-      height: 28
-    )
-    if let defaultLabel = enabledCard.viewWithTag(1003) {
-      defaultLabel.frame = NSRect(
-        x: max(16, enabledCard.bounds.width - 292),
-        y: 55,
-        width: 76,
-        height: 18
-      )
+    enabledCard.frame = NSRect(x: margin, y: 82, width: contentWidth, height: 100)
+    if firstLayout {
+      enabledCard.addHairline(atY: 58)
     }
+    enabledHint.frame = NSRect(x: 16, y: 32, width: contentWidth - 88, height: 18)
+    enabledSwitch.frame = NSRect(x: contentWidth - 62, y: 17, width: 46, height: 24)
+    defaultPopup.frame = NSRect(x: contentWidth - 176, y: 65, width: 160, height: 28)
 
-    searchField.frame = NSRect(x: margin, y: 180, width: contentWidth - 88, height: 28)
-    clearSearchButton.frame = NSRect(x: width - margin - 78, y: 179, width: 78, height: 30)
-    listCard.frame = NSRect(x: margin, y: 220, width: contentWidth, height: max(120, height - 220 - 86))
-    let listWidth = max(220, listCard.bounds.width - 16)
-    scrollView.frame = NSRect(x: 8, y: 36, width: listCard.bounds.width - 16, height: max(60, listCard.bounds.height - 44))
-    rebuildRows(width: listWidth)
+    searchField.frame = NSRect(x: margin, y: enabledCard.frame.maxY + 12, width: contentWidth, height: 30)
+    let listY = searchField.frame.maxY + 10
+    listCard.frame = NSRect(x: margin, y: listY, width: contentWidth, height: max(120, height - listY - 70))
+    scrollView.frame = NSRect(
+      x: 1,
+      y: 36,
+      width: contentWidth - 2,
+      height: listCard.bounds.height - 44
+    )
+    rebuildRows(preservingScroll: true)
 
     addCurrentButton.frame = NSRect(x: margin, y: height - 54, width: 136, height: 30)
     chooseApplicationButton.frame = NSRect(x: margin + 146, y: height - 54, width: 110, height: 30)
@@ -217,7 +196,7 @@ final class RimeFlowRulesSettingsPage: NSObject, RimeFlowSettingsPage, NSSearchF
     applyFilter()
   }
 
-  private func applyFilter() {
+  private func applyFilter(preservingScroll: Bool = true) {
     let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
     if query.isEmpty {
       filteredEntries = entries
@@ -229,18 +208,21 @@ final class RimeFlowRulesSettingsPage: NSObject, RimeFlowSettingsPage, NSSearchF
           || (entry.overrideMode?.title.localizedCaseInsensitiveContains(query) ?? false)
       }
     }
-    clearSearchButton.isHidden = query.isEmpty
-    let width = max(220, listCard.bounds.width - 16)
-    rebuildRows(width: width)
+    rebuildRows(preservingScroll: preservingScroll)
   }
 
-  private func rebuildRows(width: CGFloat) {
+  private func rebuildRows(preservingScroll: Bool) {
+    let width = scrollView.contentSize.width
+    guard width > 0 else {
+      return
+    }
+    let previousY = scrollView.contentView.bounds.minY
     listDocument.subviews.forEach { $0.removeFromSuperview() }
     let rowHeight: CGFloat = 66
     let empty = filteredEntries.isEmpty
     let documentHeight = max(
       scrollView.contentSize.height,
-      max(1, CGFloat(max(filteredEntries.count, 1))) * rowHeight
+      CGFloat(filteredEntries.count) * rowHeight
     )
     listDocument.frame = NSRect(x: 0, y: 0, width: width, height: documentHeight)
 
@@ -285,7 +267,7 @@ final class RimeFlowRulesSettingsPage: NSObject, RimeFlowSettingsPage, NSSearchF
       if index < filteredEntries.count - 1 {
         let divider = NSView(frame: NSRect(
           x: 58,
-          y: rowHeight - 1,
+          y: row.frame.maxY - 1,
           width: width - 72,
           height: 1
         ))
@@ -295,7 +277,8 @@ final class RimeFlowRulesSettingsPage: NSObject, RimeFlowSettingsPage, NSSearchF
         listDocument.addSubview(divider)
       }
     }
-    scrollView.contentView.scroll(to: .zero)
+    let maxY = max(0, documentHeight - scrollView.contentSize.height)
+    scrollView.contentView.scroll(to: NSPoint(x: 0, y: preservingScroll ? min(previousY, maxY) : 0))
     scrollView.reflectScrolledClipView(scrollView.contentView)
   }
 
@@ -353,13 +336,7 @@ final class RimeFlowRulesSettingsPage: NSObject, RimeFlowSettingsPage, NSSearchF
 
   @objc private func searchChanged() {
     searchText = searchField.stringValue
-    applyFilter()
-  }
-
-  @objc private func clearSearch() {
-    searchField.stringValue = ""
-    searchText = ""
-    applyFilter()
+    applyFilter(preservingScroll: false)
   }
 
   @objc private func applicationDidActivate(_ notification: Notification) {
@@ -574,6 +551,17 @@ private final class RimeFlowRuleRowView: RimeFlowSettingsFlippedView {
     target: RimeFlowRulesSettingsPage
   ) {
     super.init(frame: frame)
+    let removeWidth: CGFloat = 32
+    let modeWidth: CGFloat = 152
+    let clearWidth: CGFloat = 48
+    let overrideWidth: CGFloat = 74
+    let removeX = bounds.width - 18 - removeWidth
+    let modeX = removeX - 12 - modeWidth
+    let clearX = modeX - 14 - clearWidth
+    let overrideX = clearX - 8 - overrideWidth
+    let nameX: CGFloat = 56
+    let nameWidth = (entry.overrideMode == nil ? modeX : overrideX) - nameX - 16
+
     let icon = NSImageView(frame: NSRect(x: 14, y: 16, width: 32, height: 32))
     if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: entry.appID) {
       icon.image = NSWorkspace.shared.icon(forFile: url.path)
@@ -584,7 +572,8 @@ private final class RimeFlowRuleRowView: RimeFlowSettingsFlippedView {
     addSubview(icon)
 
     let name = rimeFlowSettingsLabel(entry.displayName, size: 13, weight: .medium)
-    name.frame = NSRect(x: 56, y: 13, width: max(120, bounds.width - 490), height: 18)
+    name.frame = NSRect(x: nameX, y: 14, width: nameWidth, height: 18)
+    name.toolTip = entry.displayName
     addSubview(name)
     let identifier = rimeFlowSettingsLabel(
       entry.appID,
@@ -592,17 +581,18 @@ private final class RimeFlowRuleRowView: RimeFlowSettingsFlippedView {
       color: RimeFlowSettingsStyle.secondaryText
     )
     identifier.font = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .regular)
-    identifier.frame = NSRect(x: 56, y: 34, width: max(120, bounds.width - 490), height: 16)
+    identifier.frame = NSRect(x: nameX, y: 34, width: nameWidth, height: 16)
+    identifier.toolTip = entry.appID
     addSubview(identifier)
 
     if let overrideMode = entry.overrideMode {
       let badge = rimeFlowSettingsLabel(
-        "手动·\(overrideMode.title)",
+        "手动 · \(overrideMode.title)",
         size: 10.5,
         color: .systemOrange
       )
       badge.alignment = .right
-      badge.frame = NSRect(x: max(230, bounds.width - 470), y: 24, width: 74, height: 16)
+      badge.frame = NSRect(x: overrideX, y: 25, width: overrideWidth, height: 16)
       addSubview(badge)
       let clear = NSButton(
         title: "清除",
@@ -612,7 +602,7 @@ private final class RimeFlowRuleRowView: RimeFlowSettingsFlippedView {
       clear.bezelStyle = .rounded
       clear.controlSize = .small
       clear.tag = index
-      clear.frame = NSRect(x: bounds.width - 310, y: 19, width: 52, height: 26)
+      clear.frame = NSRect(x: clearX, y: 20, width: clearWidth, height: 26)
       clear.toolTip = "清除手动选择记录"
       addSubview(clear)
     }
@@ -624,7 +614,7 @@ private final class RimeFlowRuleRowView: RimeFlowSettingsFlippedView {
       action: #selector(RimeFlowRulesSettingsPage.ruleModeChanged(_:))
     )
     mode.tag = index
-    mode.frame = NSRect(x: max(210, bounds.width - 252), y: 18, width: 158, height: 28)
+    mode.frame = NSRect(x: modeX, y: 19, width: modeWidth, height: 28)
     if let ruleMode = entry.ruleMode {
       mode.selectedSegment = ruleMode == .chinese ? 1 : 2
     } else {
@@ -640,7 +630,7 @@ private final class RimeFlowRuleRowView: RimeFlowSettingsFlippedView {
     remove.bezelStyle = .rounded
     remove.controlSize = .small
     remove.tag = index
-    remove.frame = NSRect(x: bounds.width - 82, y: 19, width: 66, height: 26)
+    remove.frame = NSRect(x: removeX, y: 20, width: removeWidth, height: 26)
     remove.toolTip = "移除规则与手动记录"
     addSubview(remove)
   }
