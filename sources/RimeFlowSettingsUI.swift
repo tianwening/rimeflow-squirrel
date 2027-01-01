@@ -3,6 +3,7 @@ import AppKit
 enum RimeFlowSettingsRoute: Equatable {
   case appearance
   case rules
+  case voice
   case dictionaries
   case clipboardHistory
   case devices
@@ -462,6 +463,10 @@ final class RimeFlowSettingsWindowController: NSObject, NSWindowDelegate {
     title: "输入规则",
     symbolName: "keyboard"
   )
+  private let voiceButton = RimeFlowSettingsSidebarButton(
+    title: "语音输入",
+    symbolName: "mic"
+  )
   private let dictionariesButton = RimeFlowSettingsSidebarButton(
     title: "词库管理",
     symbolName: "books.vertical"
@@ -484,6 +489,7 @@ final class RimeFlowSettingsWindowController: NSObject, NSWindowDelegate {
     )
   }()
   private lazy var rulesPage = RimeFlowRulesSettingsPage()
+  private lazy var voicePage = RimeFlowVoiceSettingsPage()
   private lazy var dictionariesPage = RimeFlowDictionarySettingsPage()
   private lazy var clipboardPage = RimeFlowClipboardSettingsPage(
     onOpenInvite: { [weak self] in self?.openInviteFromPage() },
@@ -583,6 +589,7 @@ final class RimeFlowSettingsWindowController: NSObject, NSWindowDelegate {
     let entries: [(RimeFlowSettingsSidebarButton, RimeFlowSettingsRoute)] = [
       (appearanceButton, .appearance),
       (rulesButton, .rules),
+      (voiceButton, .voice),
       (dictionariesButton, .dictionaries),
       (clipboardButton, .clipboardHistory),
     ]
@@ -632,13 +639,14 @@ final class RimeFlowSettingsWindowController: NSObject, NSWindowDelegate {
   }
 
   private var pages: [RimeFlowSettingsPage] {
-    [appearancePage, rulesPage, dictionariesPage, clipboardPage]
+    [appearancePage, rulesPage, voicePage, dictionariesPage, clipboardPage]
   }
 
   @objc private func navigationClicked(_ sender: NSButton) {
     let routes: [RimeFlowSettingsRoute] = [
       .appearance,
       .rules,
+      .voice,
       .dictionaries,
       .clipboardHistory,
     ]
@@ -660,24 +668,35 @@ final class RimeFlowSettingsWindowController: NSObject, NSWindowDelegate {
       page = appearancePage
       appearanceButton.isSelected = true
       rulesButton.isSelected = false
+      voiceButton.isSelected = false
       dictionariesButton.isSelected = false
       clipboardButton.isSelected = false
     case .rules:
       page = rulesPage
       appearanceButton.isSelected = false
       rulesButton.isSelected = true
+      voiceButton.isSelected = false
+      dictionariesButton.isSelected = false
+      clipboardButton.isSelected = false
+    case .voice:
+      page = voicePage
+      appearanceButton.isSelected = false
+      rulesButton.isSelected = false
+      voiceButton.isSelected = true
       dictionariesButton.isSelected = false
       clipboardButton.isSelected = false
     case .dictionaries:
       page = dictionariesPage
       appearanceButton.isSelected = false
       rulesButton.isSelected = false
+      voiceButton.isSelected = false
       dictionariesButton.isSelected = true
       clipboardButton.isSelected = false
     case .clipboardHistory, .devices:
       page = clipboardPage
       appearanceButton.isSelected = false
       rulesButton.isSelected = false
+      voiceButton.isSelected = false
       dictionariesButton.isSelected = false
       clipboardButton.isSelected = true
       clipboardPage.showTab(route == .devices ? .devices : .history)

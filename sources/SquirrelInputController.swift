@@ -5,6 +5,7 @@
 //  Created by Leo Liu on 5/7/24.
 //
 
+import AppKit
 import InputMethodKit
 
 final class SquirrelInputController: IMKInputController {
@@ -33,6 +34,21 @@ final class SquirrelInputController: IMKInputController {
   // swiftlint:disable:next cyclomatic_complexity
   override func handle(_ event: NSEvent!, client sender: Any!) -> Bool {
     guard let event = event else { return false }
+    self.client ?= sender as? IMKTextInput
+    if !SquirrelApp.isUpstreamIdentity {
+      let incomingApp = self.client?.bundleIdentifier()
+      if let incomingApp, !currentApp.isEmpty, incomingApp != currentApp {
+        RimeFlowVoiceController.shared.cancel(owner: self)
+      }
+      if RimeFlowVoiceController.shared.handle(
+        event: event,
+        owner: self,
+        anchor: { [weak self] in self?.rimeFlowVoiceAnchorRect() ?? .zero },
+        onFinal: { [weak self] text in self?.commitVoiceText(text) }
+      ) {
+        return true
+      }
+    }
     let modifiers = event.modifierFlags
     let changes = lastModifiers.symmetricDifference(modifiers)
 
@@ -49,7 +65,6 @@ final class SquirrelInputController: IMKInputController {
       }
     }
 
-    self.client ?= sender as? IMKTextInput
     syncCurrentAppIfNeeded()
 
     switch event.type {
@@ -171,10 +186,15 @@ final class SquirrelInputController: IMKInputController {
 
   override func recognizedEvents(_ sender: Any!) -> Int {
     // print("[DEBUG] recognizedEvents:")
-    return Int(NSEvent.EventTypeMask.Element(arrayLiteral: .keyDown, .flagsChanged).rawValue)
+    var mask: NSEvent.EventTypeMask = [.keyDown, .flagsChanged]
+    if !SquirrelApp.isUpstreamIdentity {
+      mask.insert(.keyUp)
+    }
+    return Int(mask.rawValue)
   }
 
   override func activateServer(_ sender: Any!) {
+    RimeFlowVoiceController.shared.cancel(owner: self)
     self.client ?= sender as? IMKTextInput
     if let app = client?.bundleIdentifier(), currentApp != app {
       syncCurrentAppIfNeeded()
@@ -201,10 +221,12 @@ final class SquirrelInputController: IMKInputController {
     // print("[DEBUG] initWithServer: \(server ?? .init()) delegate: \(delegate ?? "nil") client:\(client ?? "nil")")
     super.init(server: server, delegate: delegate, client: client)
     createSession()
+    RimeFlowVoiceController.shared.prewarmIfReady()
   }
 
   override func deactivateServer(_ sender: Any!) {
     // print("[DEBUG] deactivateServer: \(sender ?? "nil")")
+    RimeFlowVoiceController.shared.cancel(owner: self)
     hidePalettes()
     commitComposition(sender)
     client = nil
@@ -267,6 +289,13 @@ final class SquirrelInputController: IMKInputController {
       let appRules = NSMenuItem(title: "输入规则…", action: #selector(openAppRules), keyEquivalent: "")
       appRules.target = self
       menu.addItem(appRules)
+      let voice = NSMenuItem(
+        title: "语音输入…",
+        action: #selector(openVoiceSettings),
+        keyEquivalent: ""
+      )
+      voice.target = self
+      menu.addItem(voice)
       let themeManager = NSMenuItem(title: "外观与皮肤…", action: #selector(openThemeManager), keyEquivalent: "")
       themeManager.target = self
       menu.addItem(themeManager)
@@ -325,6 +354,10 @@ final class SquirrelInputController: IMKInputController {
     )
   }
 
+  @objc func openVoiceSettings() {
+    RimeFlowSettingsWindowController.shared.present(route: .voice)
+  }
+
   @objc func openThemeManager() {
     RimeFlowSettingsWindowController.shared.present(route: .appearance)
   }
@@ -354,6 +387,7 @@ final class SquirrelInputController: IMKInputController {
   }
 
   deinit {
+    RimeFlowVoiceController.shared.cancel(owner: self)
     destroySession()
   }
 }
@@ -703,6 +737,25 @@ private extension SquirrelInputController {
     client.insertText(string, replacementRange: .empty)
     preedit = ""
     hidePalettes()
+  }
+
+  func rimeFlowVoiceAnchorRect() -> NSRect {
+    guard let client else {
+      return .zero
+    }
+    var rect = NSRect.zero
+    client.attributes(forCharacterIndex: 0, lineHeightRectangle: &rect)
+    return rect
+  }
+
+  func commitVoiceText(_ text: String) {
+    guard !text.isEmpty, client != nil else {
+      return
+    }
+    if session != 0 {
+      rimeAPI.clear_composition(session)
+    }
+    commit(string: text)
   }
 
   func show(preedit: String, selRange: NSRange, caretPos: Int) {

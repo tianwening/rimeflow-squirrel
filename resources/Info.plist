@@ -103,6 +103,8 @@
 	<string>NSApplication</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>RimeFlow uses the local network to sync clipboard text directly with your paired devices on the same Wi-Fi.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>RimeFlow 仅在你按住语音快捷键时使用麦克风，在本地识别语音并输入文字。</string>
 	<key>SUEnableAutomaticChecks</key>
 	<true/>
 	<key>SUFeedURL</key>
