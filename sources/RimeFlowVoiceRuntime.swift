@@ -563,7 +563,7 @@ final class RimeFlowVoicePipeline {
       return
     }
     active = false
-    let text = RimeFlowVoiceText.cleanTranscript(raw)
+    let text = RimeFlowVoicePostProcessor.process(raw: raw).text
     onFinal(text)
   }
 

@@ -196,6 +196,99 @@ check(
   RimeFlowVoiceText.joinSentences(["hello", "world"]) == "hello world",
   "English refined pieces join with a space"
 )
+var punctuationInputs: [String] = []
+var polishInputs: [String] = []
+let punctuationStage = RimeFlowVoicePostProcessStage(name: "punctuation") { input in
+  punctuationInputs.append(input)
+  return input + "，完成。"
+}
+let polishStage = RimeFlowVoicePostProcessStage(name: "polish") { input in
+  polishInputs.append(input)
+  return input.replacingOccurrences(of: "，完成。", with: "完成！")
+}
+let ordered = RimeFlowVoicePostProcessor.process(
+  raw: "<zh>打开 Github 上的 json 文件 </zh>",
+  punctuation: punctuationStage,
+  polish: polishStage
+)
+check(ordered.text == "打开 GitHub 上的 JSON 文件完成！", "post-processing orders cleanup, punctuation, and polish")
+check(ordered.appliedStages == ["punctuation", "polish"], "post-processing reports applied stages")
+check(ordered.failures.isEmpty, "successful post-processing has no failures")
+check(
+  punctuationInputs == ["打开 GitHub 上的 JSON 文件"] &&
+    polishInputs == ["打开 GitHub 上的 JSON 文件，完成。"],
+  "post-processing stages receive the previous stage output"
+)
+let failingPunctuation = RimeFlowVoicePostProcessStage(name: "punctuation") { _ in
+  throw NSError(
+    domain: "voice-test",
+    code: 1,
+    userInfo: [NSLocalizedDescriptionKey: "model unavailable"]
+  )
+}
+let emptyPolish = RimeFlowVoicePostProcessStage(name: "polish") { _ in "   " }
+let degraded = RimeFlowVoicePostProcessor.process(
+  raw: "打开 Github 上的 json 文件",
+  punctuation: failingPunctuation,
+  polish: emptyPolish
+)
+check(degraded.text == "打开 GitHub 上的 JSON 文件", "failing post-processing stages preserve previous text")
+check(degraded.appliedStages.isEmpty, "failed post-processing stages are not reported as applied")
+check(
+  degraded.failures.map(\.stage) == ["punctuation", "polish"],
+  "post-processing records both failed stages"
+)
+check(
+  degraded.failures.first?.message == "model unavailable",
+  "post-processing preserves localized stage error messages"
+)
+var disabledStageCalls = 0
+let emptyInputStage = RimeFlowVoicePostProcessStage(name: "punctuation") { input in
+  disabledStageCalls += 1
+  return input
+}
+let emptyProcessed = RimeFlowVoicePostProcessor.process(
+  raw: "<zh>   </zh>",
+  punctuation: emptyInputStage
+)
+check(emptyProcessed.text.isEmpty, "empty transcript stays empty after post-processing")
+check(disabledStageCalls == 0, "empty transcript is not forwarded to optional stages")
+
+var sessionGuard = RimeFlowVoiceSessionGuard(sessionID: 7)
+check(
+  sessionGuard.accept(.partial(sessionID: 6, text: "stale")) == .failure(.staleSession),
+  "online provider rejects a stale session event"
+)
+check(
+  sessionGuard.accept(.partial(sessionID: 7, text: "你好")) == .success(.partial("你好")),
+  "online provider delivers an active partial event"
+)
+check(
+  sessionGuard.accept(.final(sessionID: 7, text: "你好。")) == .success(.final("你好。")),
+  "online provider delivers a final event once"
+)
+check(
+  sessionGuard.accept(.partial(sessionID: 7, text: "late")) == .failure(.inactiveSession),
+  "online provider rejects late partials after final"
+)
+check(
+  sessionGuard.accept(.final(sessionID: 7, text: "duplicate")) == .failure(.inactiveSession),
+  "online provider rejects duplicate final events"
+)
+var cancelledGuard = RimeFlowVoiceSessionGuard(sessionID: 8)
+cancelledGuard.cancel()
+check(
+  cancelledGuard.accept(.final(sessionID: 8, text: "late")) == .failure(.inactiveSession),
+  "cancelled online session drops late results"
+)
+check(
+  RimeFlowVoiceProviderError(code: .network, message: "offline").retryable,
+  "network provider errors are retryable"
+)
+check(
+  !RimeFlowVoiceProviderError(code: .authentication, message: "bad key").retryable,
+  "authentication errors are not retryable"
+)
 
 check(
   RimeFlowVoiceRefinePlanner.refinePieces(

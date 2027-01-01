@@ -450,6 +450,207 @@ enum RimeFlowVoiceText {
   }
 }
 
+struct RimeFlowVoiceStageFailure: Equatable {
+  let stage: String
+  let message: String
+}
+
+struct RimeFlowVoicePostProcessResult: Equatable {
+  let text: String
+  let appliedStages: [String]
+  let failures: [RimeFlowVoiceStageFailure]
+}
+
+struct RimeFlowVoicePostProcessStage {
+  let name: String
+  let transform: (String) throws -> String
+}
+
+enum RimeFlowVoicePostProcessor {
+  static func process(
+    raw: String,
+    punctuation: RimeFlowVoicePostProcessStage? = nil,
+    polish: RimeFlowVoicePostProcessStage? = nil
+  ) -> RimeFlowVoicePostProcessResult {
+    var text = RimeFlowVoiceText.cleanTranscript(raw)
+    var appliedStages: [String] = []
+    var failures: [RimeFlowVoiceStageFailure] = []
+    guard !text.isEmpty else {
+      return RimeFlowVoicePostProcessResult(
+        text: text,
+        appliedStages: appliedStages,
+        failures: failures
+      )
+    }
+    for stage in [punctuation, polish].compactMap({ $0 }) {
+      do {
+        let next = try stage.transform(text)
+        if next.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+          failures.append(
+            RimeFlowVoiceStageFailure(
+              stage: stage.name,
+              message: "stage returned empty text"
+            )
+          )
+        } else {
+          text = next
+          appliedStages.append(stage.name)
+        }
+      } catch {
+        failures.append(
+          RimeFlowVoiceStageFailure(
+            stage: stage.name,
+            message: error.localizedDescription
+          )
+        )
+      }
+    }
+    return RimeFlowVoicePostProcessResult(
+      text: text,
+      appliedStages: appliedStages,
+      failures: failures
+    )
+  }
+}
+
+struct RimeFlowVoiceProviderCapabilities: Equatable {
+  let streamingPartials: Bool
+  let punctuation: Bool
+  let languages: [String]
+  let maxUtteranceSeconds: Int?
+  let authRequired: Bool
+}
+
+struct RimeFlowVoiceSessionOptions: Equatable {
+  var language: String?
+  var punctuation: Bool
+}
+
+struct RimeFlowVoiceProviderError: Error, Equatable {
+  enum Code: String {
+    case timeout
+    case network
+    case authentication
+    case rateLimited = "rate_limited"
+    case invalidAudio = "invalid_audio"
+    case protocolViolation = "protocol"
+    case cancelled
+    case unavailable
+    case internalFailure = "internal"
+  }
+
+  let code: Code
+  let message: String
+
+  var retryable: Bool {
+    switch code {
+    case .timeout, .network, .rateLimited, .unavailable:
+      return true
+    case .authentication, .invalidAudio, .protocolViolation, .cancelled, .internalFailure:
+      return false
+    }
+  }
+}
+
+enum RimeFlowVoiceProviderEvent: Equatable {
+  case partial(sessionID: UInt64, text: String)
+  case final(sessionID: UInt64, text: String)
+  case error(sessionID: UInt64, error: RimeFlowVoiceProviderError)
+  case closed(sessionID: UInt64)
+
+  var sessionID: UInt64 {
+    switch self {
+    case let .partial(sessionID, _),
+      let .final(sessionID, _),
+      let .error(sessionID, _),
+      let .closed(sessionID):
+      return sessionID
+    }
+  }
+}
+
+enum RimeFlowVoiceSessionEvent: Equatable {
+  case partial(String)
+  case final(String)
+  case error(RimeFlowVoiceProviderError)
+  case closed
+}
+
+enum RimeFlowVoiceSessionGateRejection: Error, Equatable {
+  case staleSession
+  case inactiveSession
+}
+
+struct RimeFlowVoiceSessionGuard {
+  enum State {
+    case active
+    case finalized
+    case cancelled
+    case closed
+  }
+
+  let sessionID: UInt64
+  private(set) var state: State = .active
+
+  var isActive: Bool {
+    state == .active
+  }
+
+  mutating func cancel() {
+    if state == .active {
+      state = .cancelled
+    }
+  }
+
+  mutating func accept(
+    _ event: RimeFlowVoiceProviderEvent
+  ) -> Result<RimeFlowVoiceSessionEvent?, RimeFlowVoiceSessionGateRejection> {
+    guard event.sessionID == sessionID else {
+      return .failure(.staleSession)
+    }
+    switch event {
+    case let .partial(_, text):
+      guard state == .active else {
+        return .failure(.inactiveSession)
+      }
+      return .success(.partial(text))
+    case let .final(_, text):
+      guard state == .active else {
+        return .failure(.inactiveSession)
+      }
+      state = .finalized
+      return .success(.final(text))
+    case let .error(_, error):
+      guard state == .active || state == .finalized else {
+        return .failure(.inactiveSession)
+      }
+      state = .closed
+      return .success(.error(error))
+    case .closed:
+      guard state != .closed else {
+        return .failure(.inactiveSession)
+      }
+      state = .closed
+      return .success(.closed)
+    }
+  }
+}
+
+protocol RimeFlowVoiceProviderSession: AnyObject {
+  func feed(_ pcm: [Float]) throws
+  func finish() throws
+  func cancel()
+}
+
+protocol RimeFlowVoiceProvider {
+  var capabilities: RimeFlowVoiceProviderCapabilities { get }
+  func start(
+    sessionID: UInt64,
+    options: RimeFlowVoiceSessionOptions,
+    emit: @escaping (RimeFlowVoiceProviderEvent) -> Void
+  ) throws -> RimeFlowVoiceProviderSession
+}
+
 enum RimeFlowVoiceRefinePlanner {
   static let sampleRate = 16_000
   static let leadSamples = 3_200
