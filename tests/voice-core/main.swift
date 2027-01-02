@@ -425,4 +425,20 @@ if CommandLine.arguments.count == 3 {
   print("PASS: real voice model manifest verifies against embedded release key")
 }
 
+do {
+  _ = try RimeFlowVoiceFFIProvider(libraryPath: "/nonexistent/libvoice_engine_ffi.dylib", channelID: "default")
+  fputs("FAIL: missing optional library should throw unavailable\n", stderr)
+  exit(1)
+} catch let error as RimeFlowVoiceProviderError {
+  check(error.code == .unavailable, "optional FFI provider fails cleanly when library is absent")
+}
+
+do {
+  _ = try RimeFlowVoiceFFIProvider(libraryPath: "/nonexistent/libvoice_engine_ffi.dylib", channelID: "   ")
+  fputs("FAIL: blank channel should throw unavailable\n", stderr)
+  exit(1)
+} catch let error as RimeFlowVoiceProviderError {
+  check(error.code == .unavailable, "optional FFI provider rejects blank channel")
+}
+
 print("ALL VOICE CORE CHECKS PASSED")

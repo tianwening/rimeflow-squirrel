@@ -10,6 +10,7 @@ arch="$(uname -m)"
 xcrun --sdk macosx swiftc \
     -target "${arch}-apple-macos13.0" \
     "${root}/sources/RimeFlowVoiceSupport.swift" \
+    "${root}/sources/RimeFlowVoiceFFIProvider.swift" \
     "${root}/sources/RimeFlowVoiceSignature.swift" \
     "${root}/sources/RimeFlowVoicePackageManager.swift" \
     "${root}/tests/voice-core/main.swift" \
